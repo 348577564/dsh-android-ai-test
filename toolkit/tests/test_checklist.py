@@ -257,7 +257,32 @@ def _():
 
 # ───────────────────────────────────────── CLI 层（真实进程）
 
-@case("★ CLI：checklist 能列出清单，check 缺 --actual 也能跑通并自动绑证据")
+@case("★ CLI：独立的 checklist 查看命令已移除（清单在 start 返回、进度在 check 返回）")
+def _():
+    import os
+    import subprocess
+
+    with _Fx() as fx:
+        sid = fx.session()
+        fx.frame(sid)
+        env = dict(os.environ)
+        env["ANDROID_TEST_STORAGE"] = str(fx.root)
+        env["ANDROID_TEST_RECORD"] = str(fx.root)
+        (fx.root / "current_session").write_text(str(sid), encoding="utf-8")
+
+        def run(*argv):
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "session.py"), *argv],
+                capture_output=True, text=True, encoding="utf-8", env=env,
+                cwd=str(ROOT))
+            return proc.returncode, proc.stdout.strip(), proc.stderr
+
+        rc, out, err = run("checklist")
+        assert rc != 0, (rc, out[-500:], err[-500:])
+        assert "invalid choice" in (out + err) or "checklist" in (out + err), (out[-500:], err[-500:])
+
+
+@case("★ CLI：check 自动绑证据 + 连着勾被拒 + 重复勾被拒")
 def _():
     import json
     import os
@@ -269,7 +294,6 @@ def _():
         env = dict(os.environ)
         env["ANDROID_TEST_STORAGE"] = str(fx.root)
         env["ANDROID_TEST_RECORD"] = str(fx.root)
-        # 会话要能被工具侧认出来：把当前会话指针指过去
         (fx.root / "current_session").write_text(str(sid), encoding="utf-8")
 
         def run(*argv):
@@ -285,11 +309,6 @@ def _():
                 except ValueError:
                     data = None
             return proc.returncode, data, out, proc.stderr
-
-        rc, data, out, err = run("checklist")
-        assert rc == 0, (rc, out[-800:], err[-800:])
-        assert data and data.get("total", 0) >= 3, data
-        assert data["pending"] == data["total"], data
 
         rc, data, out, err = run("check", "--status", "PASS", "--expect-id", "1",
                                  "--actual", "进入空课表，第一节无加号")
@@ -310,6 +329,104 @@ def _():
                                      "--actual", "重复")
         assert rc3 != 0, (rc3, out3[-500:])
 
+
+@case("★ CLI：有清单时 finding --status PASS 被拒（堵住绕过门禁的后门）")
+def _():
+    import os
+    import subprocess
+
+    with _Fx() as fx:
+        sid = fx.session()
+        fx.frame(sid)
+        env = dict(os.environ)
+        env["ANDROID_TEST_STORAGE"] = str(fx.root)
+        env["ANDROID_TEST_RECORD"] = str(fx.root)
+        (fx.root / "current_session").write_text(str(sid), encoding="utf-8")
+
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "session.py"),
+             "finding", "--status", "PASS", "--expect", "预期1 x",
+             "--actual", "看到了", "--event-id", "1"],
+            capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(ROOT))
+        assert proc.returncode != 0, (proc.returncode, proc.stdout[-500:])
+        assert "PASS 必须用 check" in (proc.stdout + proc.stderr), (proc.stdout[-500:], proc.stderr[-500:])
+
+
+@case("★ CLI：无清单的自由文本会话，finding --status PASS 仍可用（不误伤）")
+def _():
+    import os
+    import subprocess
+
+    with _Fx() as fx:
+        sid = fx.bare_session()
+        fx.frame(sid)
+        env = dict(os.environ)
+        env["ANDROID_TEST_STORAGE"] = str(fx.root)
+        env["ANDROID_TEST_RECORD"] = str(fx.root)
+        (fx.root / "current_session").write_text(str(sid), encoding="utf-8")
+
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "session.py"),
+             "finding", "--status", "PASS", "--expect", "自由预期",
+             "--actual", "看到了", "--event-id", "1"],
+            capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(ROOT))
+        assert proc.returncode == 0, (proc.returncode, proc.stdout[-600:], proc.stderr[-600:])
+
+
+
+@case("★ CLI：start 返回的 expect_items 就是用例清单（执行时清单在手边，不用专门查）")
+def _():
+    import json
+    import os
+    import subprocess
+
+    with _Fx() as fx:
+        env = dict(os.environ)
+        env["ANDROID_TEST_STORAGE"] = str(fx.root)
+        env["ANDROID_TEST_RECORD"] = str(fx.root)
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "session.py"),
+             "start", "--case", STEM, "--package", PKG,
+             "--device", "fake", "--no-restart", "--diag"],
+            capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(ROOT))
+        # start 会打两行：第一行 record_dir，第二行完整 JSON
+        data = None
+        for line in proc.stdout.splitlines():
+            try:
+                obj = json.loads(line)
+                if isinstance(obj, dict) and obj.get("session_id"):
+                    data = obj
+            except ValueError:
+                pass
+        assert data is not None, (proc.returncode, proc.stdout[-1000:], proc.stderr[-800:])
+        items = data.get("expect_items")
+        assert items, ("start 应带 expect_items", data.get("note"), list(data.keys()))
+        expect = common.case_expectations(fx.text)
+        assert len(items) == len(expect), (len(items), len(expect))
+        assert items[0]["id"] == 1 and items[0]["label"] and items[0]["text"]
+
+
+@case("★ CLI：finish PASS 时，有 PASS 结论没对上清单 → 拒绝（最终兜底）")
+def _():
+    import os
+    import subprocess
+
+    with _Fx() as fx:
+        sid = fx.session()
+        ev = fx.frame(sid)
+        # 绕过 check 直接塞一条 expect_id=None 的 PASS（模拟旧路径/误用）
+        fx.db.add_finding(sid, "PASS", "预期1 x", "看到了", "", event_ids=[ev])
+        env = dict(os.environ)
+        env["ANDROID_TEST_STORAGE"] = str(fx.root)
+        env["ANDROID_TEST_RECORD"] = str(fx.root)
+        (fx.root / "current_session").write_text(str(sid), encoding="utf-8")
+
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "session.py"),
+             "finish", "--status", "PASS", "--summary", "全过了"],
+            capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(ROOT))
+        assert proc.returncode != 0, (proc.returncode, proc.stdout[-600:])
+        assert "没有对上用例清单" in (proc.stdout + proc.stderr), (proc.stdout[-800:], proc.stderr[-500:])
 
 def main() -> int:
     failed = []

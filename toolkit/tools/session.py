@@ -34,7 +34,7 @@ from video_recording import start_video_recording, stop_video_recording
 
 # 只有这几条不写盘。其余一律进门先实测 storage 可写性 ——
 # 否则报错点会漂到后面某个不相干的调用上，根本看不出是 storage 的问题。
-_READ_ONLY_CMDS = frozenset({"list", "current", "checklist"})
+_READ_ONLY_CMDS = frozenset({"list", "current"})
 
 # Windows 控制台默认 GBK，中文/特殊符号会炸 → 全部 CLI 输出强制 UTF-8
 try:
@@ -636,14 +636,11 @@ def main() -> None:
     s = sub.add_parser("check", help="勾一条预期：证据自动绑当下这一帧")
     s.add_argument("--status", required=True, choices=STATUSES)
     s.add_argument("--expect-id", type=int, default=None, dest="expect_id",
-                   help="清单里第几条预期（1 起，看 checklist 的输出）")
+                   help="清单里第几条预期（1 起，清单见 start 返回的 expect_items）")
     s.add_argument("--expect", default="",
                    help="不想数编号就给预期文本，会自动对到清单里的某一条")
     s.add_argument("--actual", default="")
     s.add_argument("--note", default="")
-    s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
-
-    s = sub.add_parser("checklist", help="看这条用例的预期清单勾到哪了")
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
 
     # ★ 批量记断言：一次调用写多条
@@ -953,6 +950,18 @@ def main() -> None:
         # 上次走过的跳转步骤：纯参考，不自动执行。
         # 每次跑同一条用例，AI 都要重新摸「更多按钮在哪、菜单里哪个是课程表」——
         # 这些是机械跳转，finish 时已经导出到 steps.yaml，开场给它看。
+        # ★ 预期清单随 start 返回：执行时清单就在手边，不必再专门跑命令查。
+        #   勾到哪了由每次 check 的返回（remaining / remaining_ids / hint）顺带给出。
+        #   整条链路只有「check 顺手记一条」这一个判定动作，没有「专门检查」。
+        try:
+            _items = _checklist(db, sid)
+            if _items:
+                out["expect_items"] = [
+                    {"id": it["id"], "label": it["label"], "text": it["text"]}
+                    for it in _items
+                ]
+        except Exception:  # noqa: BLE001
+            pass
         try:
             steps = steps_hint(args.package, title, user_input)
             if steps:
@@ -964,6 +973,14 @@ def main() -> None:
         sid = args.id if getattr(args, "id", None) else current_session()
         if not sid:
             raise SystemExit("没有进行中的会话，先 session.py start（或用 --id 指定）")
+        # ★ 有清单时 PASS 只能走 check：finding 没有「证据绑当帧 + 两次勾选之间
+        #   必须有新动作」的门禁，放它写 PASS 等于把 checklist 护栏整个拆掉。
+        #   用户裁决（2026-11-29）：「代码确定就不依赖 Agent；假 PASS 比判 FAIL 更危险」。
+        if args.status == "PASS" and _checklist(db, sid):
+            raise SystemExit(
+                "这条用例有预期清单，PASS 必须用 check 一条一条勾"
+                "（证据自动绑当帧、两次勾选之间要有新动作）。\n"
+                "  finding 只在没有清单（自由文本用例）时用。")
         _exp_text = maybe_file(args.expect)
         _eid, _elab = _resolve_expect_id(db, sid, _exp_text,
                                           getattr(args, "expect_id", None))
@@ -991,7 +1008,7 @@ def main() -> None:
                     break
             if target is None:
                 raise SystemExit(f"清单里没有第 {args.expect_id} 条预期"
-                                 f"（共 {len(items)} 条，先跑 checklist 看一遍）")
+                                 f"（共 {len(items)} 条，清单见 start 返回的 expect_items）")
         else:
             _text = maybe_file(args.expect)
             if not _text.strip():
@@ -1000,7 +1017,7 @@ def main() -> None:
             if _eid is None:
                 raise SystemExit(
                     "这句 expect 对不上用例原文的任何一条预期。\n"
-                    "  先跑 checklist 看清单原文，再用 --expect-id N 指定")
+                    "  对照 start 返回的 expect_items，再用 --expect-id N 指定")
             for item in items:
                 if item["id"] == _eid:
                     target = item
@@ -1038,22 +1055,6 @@ def main() -> None:
         else:
             out["hint"] = "清单已全部勾完，可以 finish 了"
         emit(True, out)
-    elif args.cmd == "checklist":
-        sid = args.id if getattr(args, "id", None) else current_session()
-        if not sid:
-            raise SystemExit("没有进行中的会话（或用 --id 指定）")
-        items = _checklist(db, sid)
-        if not items:
-            raise SystemExit("这条用例的原文里解析不出「预期结果」段，没有清单")
-        left = _pending(items)
-        emit(True, {
-            "session_id": sid, "total": len(items), "done": len(items) - len(left),
-            "pending": len(left),
-            "items": [{"id": it["id"], "label": it["label"],
-                       "text": it["text"][:120],
-                       "status": it["status"] or "未勾",
-                       "finding_id": it["finding_id"]} for it in items],
-        })
     elif args.cmd == "findings-batch":
         # 一次写多条断言。任何一条不合法就整批不写（避免写一半）。
         sid = args.id if getattr(args, "id", None) else current_session()
@@ -1069,6 +1070,11 @@ def main() -> None:
             raise SystemExit(f"读不了断言文件：{exc}")
         if not isinstance(items, list) or not items:
             raise SystemExit("文件内容要是非空数组")
+        # ★ 同 finding 分支：有清单时 PASS 只能走 check，堵住批量末尾回填。
+        if any(it.get("status") == "PASS" for it in items) and _checklist(db, sid):
+            raise SystemExit(
+                "这条用例有预期清单，含 PASS 的批量写入被拒："
+                "PASS 必须用 check 一条一条勾（证据绑当帧、防末尾集中回填）。")
         # 先校验
         for i, it in enumerate(items, 1):
             if not isinstance(it, dict):
@@ -1142,6 +1148,17 @@ def main() -> None:
         #   报错，但报的是内部口径，不如这里直接点名哪几条没勾。
         _items = _checklist(db, sid)
         _pend = _pending(_items)
+        # ★ 兜底：即使绕过 check 直接塞了 PASS finding，只要它的 expect_id
+        #   没对上清单里的任何一条，就不算「当前证据对上当前预期」，PASS 不收。
+        if args.status == "PASS" and _items:
+            _valid = {it["id"] for it in _items}
+            _stray = [f for f in db.findings_of(sid)
+                      if f.get("status") == "PASS" and f.get("expect_id") not in _valid]
+            if _stray:
+                raise SystemExit(
+                    "有 %d 条 PASS 结论没有对上用例清单里的任何一条预期"
+                    "（expect_id 为空或不在清单内）—— 这种 PASS 证明不了"
+                    "「当前证据对上当前预期」，只能用 check 逐条勾。" % len(_stray))
         if _items and _pend and args.status == "PASS":
             raise SystemExit(
                 "还有 %d 条预期没勾，不能判 PASS：\n  %s\n"

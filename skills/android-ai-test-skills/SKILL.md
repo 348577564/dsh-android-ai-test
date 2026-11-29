@@ -202,20 +202,15 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
     check --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 里有 rid=iv_add_hint"
 ```
 
-- `--expect-id N` 就是用例「预期结果」里的第 N 条（先跑 `checklist` 看清单原文）；
-  也可以改成 `--expect "预期3 原文"`，工具自己对到清单里的某一条。
+- `--expect-id N` 就是 `start` 返回的 `expect_items` 里第 N 条（开会话时清单就给你了，
+  不用再单独查）；也可以改成 `--expect "预期3 原文"`，工具自己对到清单里的某一条。
 - **不用传 `event_id`**：工具自动绑「本条预期对应的当下这一帧」，所以事后永远凑不出证据。
   （这是刻意的 —— 参数里根本没有 `--event`，想回头挑一帧更没有机会。）
 - 勾完整条用例前退不出去：**还有没勾的预期时判 PASS 会被 `finish` 拦下**。
   真没机会验的（前置不成立 / 进不去 / 崩了），结论用 `BLOCKED` 并在 summary 写明原因。
 
-随时看进度：
-
-```powershell
-& "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" checklist
-```
-
-输出里 `items` 每条有 `status`（`未勾` 或已经记下的结论）和 `pending`，对着它安排下一步。
+勾完一条，`check` 的返回里就带 `remaining` / `remaining_ids`（还剩哪几条）和 `hint`，
+照着它安排下一步即可 —— 全程没有「专门检查」这个动作。
 
 #### ⚠️ 两次勾选之间必须真看一眼
 
@@ -229,7 +224,9 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 
 > 为什么不再用 `findings-batch` 一口气写完：它天然鼓励"跑完再回忆"。真库里
 > 397 个多断言会话中有 354 个（89.2%）的 finding 是会话结束那一刻一次性写进去的。
-> `findings-batch` 仍然保留（`check` 覆盖不到的场景用它），但**正常路径是 `check`**。
+> 更关键：**有清单的用例，`finding` / `findings-batch` 写 PASS 会被工具直接拒** ——
+> 它们没有「证据绑当帧 + 两次勾选之间要有新动作」的门禁，放它们写 PASS 等于把护栏拆了。
+> 这两个命令只在没有清单的自由文本用例上写 PASS；有清单时一律 `check`。
 
 #### ⚠️ `event_id` 只在用 `finding`/`findings-batch` 时才要你抄
 
