@@ -99,6 +99,10 @@
 ## 判定界面归属
 
 - 判断"是否进入了某个界面"，看**当前前台 activity**，不要用界面上的文字去猜 —— 同一个界面在不同入口下文案可能不同，而 activity 是确定的。
+- 写 `--expect activity=` 时用**短类名**（如 `TimetableActivity`），不要用全名：ROM 会在包段里插段
+  （实测 `com.zui.calendar.timetable.*` 变成 `com.zui.calendar.feature.timetable.*`），全名一漂移
+  检查点就整片落空；短类名按完整类名段匹配，漂移后仍命中，也不会把 `EditTimetableActivity`
+  误判成 `TimetableActivity`。
 - 弹窗消失、回到原应用，是"点掉弹窗"成功的一般表现。
 
 ## 窗口尺寸变化有过渡帧，布局判定看静置态

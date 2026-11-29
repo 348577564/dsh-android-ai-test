@@ -3,15 +3,24 @@
 用途：`act.py --expect ...` 让工具代替 AI 做"这一步对不对"的判断 ——
 AI 不必再花 10~15s 读 dump 自己认页面（那是会话时长的大头）。
 
-期望的优先级（按"有 activity 变化就用 activity"的原则）：
-    1. activity  —— 跨页跳转时最稳，也最能说明"走到哪了"
-    2. rid       —— 同一 activity 的不同形态（如空态 / 周视图）用它区分
-    3. text      —— 兜底
+锚点优先级（2026-11-29 实测修订，旧版「activity 最稳 / 写全名」的论断是错的）：
+    1. 跨页跳转 —— 用**短类名**，如 activity=TimetableActivity。
+       不要写 activity 全名：ROM 会在包段里插段（实测 com.zui.calendar.timetable.*
+       变成 com.zui.calendar.feature.timetable.*），全名一漂移检查点就整片落空。
+       短类名按「完整类名段」匹配（endswith("." + v)），既能命中漂移后的全名，
+       又不会把 EditTimetableActivity 误判成 TimetableActivity。
+    2. 页面内 —— 用 rid / text / desc 语义锚点（控件 id、界面文字）。
+       多个键用逗号组合（AND），全部满足才算命中。
+    3. 同一键的多个候选值用竖线 OR（如 activity=A|B）；竖线**不能跨键**，
+       跨键（如 rid=a|text=b）会抛错 —— 它曾被静默曲解成 rid 的两个候选值，
+       永远不可能命中，「看着验了其实没验」比不写更危险。
 
-命中判定：全部给出的条件都满足才算命中（AND）。
+命中判定：全部给出的条件（键）都满足才算命中（AND）；同一键内任一候选命中即可。
 """
 
 from __future__ import annotations
+
+import re
 
 
 
@@ -26,6 +35,11 @@ except Exception:  # noqa: BLE001  common 不可用时不要因此崩掉
 # `--expect` 认识的键。**列表之外的键一律不认**，但要报出来而不是丢掉 ——
 # 静默丢掉会让「我写了检查点」和「我没写检查点」在结果上完全一样。
 EXPECT_KEYS = ("activity", "rid", "text", "desc")
+
+# 竖线分段里若又出现 `键=`，说明是跨键混写（如 rid=a|text=b）。
+# 旧版会把 `text=b` 当成 rid 的第二个候选值 —— 永远不可能命中。
+_KEY_IN_VALUE_RE = re.compile(
+    r"^\s*(?:" + "|".join(EXPECT_KEYS) + r")\s*=", re.IGNORECASE)
 
 
 class ExpectSpecError(ValueError):
@@ -45,6 +59,9 @@ def parse_expect(spec: str | None) -> dict:
         text=完成
         activity=TimetableActivity,rid=btnCreateManually   （逗号分隔 = AND）
         activity=TimeSlotSettingsActivity|TimetableActivity （竖线 = 任一，OR）
+
+    跨键混写如 `rid=a|text=b` 也会抛错：竖线只用于同一键的多个候选，
+    多个键之间请用逗号（AND）。
 
     无法生效的分段会抛 `ExpectSpecError`，不再静默 `continue`。
     """
@@ -66,6 +83,15 @@ def parse_expect(spec: str | None) -> dict:
             bad.append(f"{key_raw}（只认 {'/'.join(EXPECT_KEYS)}）")
             continue
         vals = [v.strip() for v in val.split("|") if v.strip()]
+        # ★ 跨键 OR 必须报出来：旧版把 `rid=a|text=b` 解析成
+        #   rid=['a', 'text=b']，判定永远不可能命中，但表面上「写了检查点」——
+        #   比不写更危险（用户 m08462：真 PASS 必须永远是真的 PASS）。
+        cross = [v for v in vals if _KEY_IN_VALUE_RE.match(v)]
+        if cross:
+            bad.append(f"{key_raw}=... 中的 {'|'.join(cross)}（竖线 | 只能连接"
+                       "同一个键的候选值，不能跨键；多键之间用逗号："
+                       "activity=A,rid=b）")
+            continue
         if not vals:
             bad.append(f"{key_raw}=（值为空）")
             continue

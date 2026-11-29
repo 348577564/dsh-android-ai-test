@@ -138,6 +138,46 @@ def _():
     assert len(got["missed"]) == 1 and "activity" in got["missed"][0]
 
 
+
+@case("parse：竖线跨键混写必须报错，不能静默曲解成同一个键的候选值")
+def _():
+    # 真 bug：rid=a|text=b 曾被解析成 {'rid': ['a', 'text=b']}，永远不命中
+    assert expect_raises(checkpoint.parse_expect, "rid=dialog_title|text=添加课程")
+    assert expect_raises(checkpoint.parse_expect, "rid=a|rid=b")  # 同键重复写也不允许
+    # 正确写法：逗号分隔的 AND，或同一键内的竖线 OR
+    assert checkpoint.parse_expect("rid=a,text=b") == {"rid": ["a"], "text": ["b"]}
+    assert checkpoint.parse_expect("rid=a|b") == {"rid": ["a", "b"]}
+
+
+@case("parse：跨键混写报错文案点明正确写法")
+def _():
+    try:
+        checkpoint.parse_expect("rid=dialog_title|text=添加课程")
+    except checkpoint.ExpectSpecError as exc:
+        text = str(exc)
+        assert "竖线" in text
+        assert "逗号" in text
+    else:
+        raise AssertionError("没有抛错")
+
+
+@case("evaluate：activity 短类名命中漂移后的全名，写全名则不命中")
+def _():
+    # ROM 实测：期望 com.zui.calendar.timetable.display.TimetableActivity，
+    # 实际变成 com.zui.calendar.feature.timetable.display.TimetableActivity
+    drifted = "com.zui.calendar.feature.timetable.display.TimetableActivity"
+    assert checkpoint.evaluate({"activity": ["TimetableActivity"]},
+                               activity=drifted, sig=[])["ok"] is True
+    full = "com.zui.calendar.timetable.display.TimetableActivity"
+    assert checkpoint.evaluate({"activity": [full]},
+                               activity=drifted, sig=[])["ok"] is False
+    # 短类名不能误命中 EditTimetableActivity
+    assert checkpoint.evaluate(
+        {"activity": ["TimetableActivity"]},
+        activity="com.zui.calendar.feature.timetable.display.EditTimetableActivity",
+        sig=[])["ok"] is False
+
+
 @case("evaluate：activity 为空时任何 activity 条件都不命中")
 def _():
     got = checkpoint.evaluate({"activity": ["A"]}, activity=None, sig=[])

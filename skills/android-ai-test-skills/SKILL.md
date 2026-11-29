@@ -189,6 +189,7 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 按旧坐标习惯去点，检查点没命中，AI 反复问图十几次确认「点到哪了」，耗时翻倍还判了假 FAIL。
 
 > `--expect` 只认 activity/rid/text/desc 四种键，本来就不吃坐标；别把坐标塞进 `text=` 绕过它。
+> 跨页用 activity **短类名**（别写全名，包段会漂移）；页面内用 rid / text / desc。
 > 判断界面归属看 `activity`（见 `_system.md`），判断控件看 `rid`/文字，判断视觉现象看截图/OCR。
 
 #### ⭐ 一个验证点勾一次：看到就当帧判，不要留到最后一起写
@@ -331,13 +332,19 @@ android_act(action="input", x=<x>, y=<y>, text="", via="rid=<输入框 rid>", wh
 android_act(action="tap", x=<x>, y=<y>, via="text=<入口>", expect="activity=<目标页>")
 android_act(action="tap", x=<x>, y=<y>, via="rid=<按钮>", expect="rid=<落点 rid>")
 
-多个条件 = AND（逗号）；任一 = OR（竖线）
-  expect="activity=<页A>,rid=<元素 rid>"
-  expect="activity=<页A>|activity=<页B>"
+多个键 = AND（逗号，**全部满足**才算命中）；同一键的候选 = OR（竖线，**不能跨键**）
+  expect="activity=<目标页短类名>,rid=<落点 rid>"
+  expect="activity=<页A>|<页B>"
+  expect="rid=dialog_title|text=添加课程"   ❌ 跨键混写会被工具拒绝
 ```
 
-> `expect` 首选 **activity 名**（真跳转）；同一 activity 内的形态变化（空态/有内容）
-> 用 **rid** 区分。
+> **`--expect` 锚点优先级（2026-11-29 实测修订）**：
+> 1. 跨页跳转用 **activity 短类名**，如 `activity=TimetableActivity` —— **别写全名**。
+>    真机实测过 ROM 在包段里插 `.feature.` 导致全名漂移、检查点整片落空；
+>    短类名按完整类名段匹配，漂移后仍命中，且不会把 `EditTimetableActivity`
+>    误判成 `TimetableActivity`。
+> 2. 页面内（同一 activity）用 **rid / text / desc** 语义锚点。
+> 3. `class` 不是 `--expect` 的键（它属于点击定位 `via` 那一层），传进去会被直接拒绝。
 
 返回里多了 `checkpoint`：
 

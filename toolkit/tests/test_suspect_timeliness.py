@@ -205,9 +205,12 @@ def _():
     hits = {fid for fid, actual in rows if suspect("", actual)}
     assert len(hits) <= 5, "命中 %d 条，判据过宽会大面积误报: %s" % (
         len(hits), sorted(hits)[:20])
-    # 真库里的两个已确认样本必须命中
-    assert 619 in hits, "真库 #619 是已知正样本，必须命中"
-    assert 1169 in hits, "真库 #1169 是已知正样本，必须命中"
+    # 两个已确认样本**只在该库确实含它们时**才强制命中。全新安装的库被清空过，
+    # 没有这些历史 id，不该因此判失败；有历史数据的库则照常强校验。
+    all_ids = {r[0] for r in rows}
+    for sid in (619, 1169):
+        if sid in all_ids:
+            assert sid in hits, "真库 #%d 是已知正样本，必须命中" % sid
 
 
 def main():
