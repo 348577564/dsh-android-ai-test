@@ -1,4 +1,4 @@
-"""act：动一下。执行单个动作后自动回传动作后画面（= act + observe 一次完成）。
+"""act：动一下。执行单个动作后自动回传动作后画面（动作与观察在一次调用内完成，不调用 observe.py）。
 
 用法：
   python act.py tap --x 540 --y 1200 --via rid=com.app:id/btn_ok --why "提交表单" --name case172/step02
@@ -39,6 +39,7 @@ from common import (add_common_args, add_common_args_all_subcommands, apply_stdi
                     log_auto, rel, summarize_xml, texts_payload)
 import checkpoint
 from multi_stage_swipe import parse_swipe, check_bounds, run_swipe
+from toast import read_device_time, read_toast
 
 
 
@@ -310,7 +311,18 @@ def main() -> None:
             fail(f"multi_stage_swipe 准备失败，未执行: {error}", rejected=True)
 
     t0 = time.perf_counter()
-    started_at = datetime.now().isoformat(timespec="milliseconds")
+    start_time_pc = time.time_ns() // 1_000_000
+    start_time_pad = timed_call("toast_begin", read_device_time, d)
+
+    # 本次动作执行只分配一次证据路径，供截图和 XML 采集复用。后续流程若无特殊原因，不要重复调用 evidence_paths()，否则会创建一个多余的空目录。
+    paths = evidence_paths(args.dir, args.name)
+    payload = _run_action(args, d, swipe_spec, perm_inline, via, why, paths, start_time_pc, start_time_pad, t0)
+    emit(True, payload)
+
+
+def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
+                start_time_pc: int, start_time_pad: int | None, t0: float) -> dict:
+    png, xml, meta = paths
     execution("may_have_executed")
     try:
         if args.action in ("tap", "longclick"):
@@ -344,7 +356,7 @@ def main() -> None:
             action = {"type": "drag", "from": [x1, y1], "to": [x2, y2], "dur_ms": args.dur}
         elif args.action == "multi_stage_swipe":
             timed_call("action", run_swipe, d, *swipe_spec)
-            action = {"type": "multi_stage_swipe", "start": args.start, "stages": raw_stages}
+            action = {"type": "multi_stage_swipe", "start": args.start, "stages": json.loads(args.stages)}
         elif args.action == "back":
             timed_call("action", d.press, "back")
             action = {"type": "back"}
@@ -369,7 +381,7 @@ def main() -> None:
     timed_call("settle_wait", time.sleep, args.settle / 1000)
     _is_click = args.action in ("tap", "longclick")
 
-    # ⚠️ evidence_paths() 在下面**只调一次**，别在这里再调一遍。
+    # ⚠️ evidence_paths() 已在动作前调用，**只调一次**，别在这里再调一遍。
     #   它内部会 mkdir + auto_name() 自增序号：调两次就会多建一个空目录、
     #   并且把 step 号用掉一个。
     # ⚠️ 必须按 action 分支求值：字典字面量会**同时**求值所有 value，
@@ -388,7 +400,7 @@ def main() -> None:
     elif args.action == "drag":
         detail = f"拖动 {args.src} → {args.dst}"
     elif args.action == "multi_stage_swipe":
-        detail = f"连续滑动 {args.start} · {len(raw_stages)} 段"
+        detail = f"连续滑动 {args.start} · {len(action['stages'])} 段"
     elif args.action == "back":
         detail = "返回"
     elif args.action == "home":
@@ -442,7 +454,6 @@ def main() -> None:
     perm_result = None
     _perm_steps: list[str] = []
     _perm_snap_errors: list[str] = []
-    png, xml, meta = evidence_paths(args.dir, args.name)
 
     def _snap_perm_dialog(info, btn) -> None:
         """把刚拍的这份弹窗画面转存成一个独立权限步 + 一条事件。不重拍、异常不外抛。"""
@@ -584,6 +595,9 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001
         fail(f"动作已执行但采集失败: {e} | action={action}")
 
+    # 最终截图和 XML 完成后，只读取一次本次动作开始后的 Toast 日志。
+    toast_text = timed_call("toast_collect", read_toast, d, start_time_pad)
+
     # 崩溃自动检测（分级 + 20s 上下文取证，crash.log 落在当前步骤证据目录）
     failure = None
     crash = check_crash(d, info.get("package"), png.parent)
@@ -652,14 +666,17 @@ def main() -> None:
         detail += (" · ✅检查点命中" if _ck["ok"]
                    else " · ⚠️检查点未命中: " + "; ".join(_ck["missed"]))
     duration_ms = round((time.perf_counter() - t0) * 1000)
-    info["duration_scope"] = "core operation through capture/signature/crash check; excludes connection, event write and response"
-    log_auto("act", f"act {args.action}", detail, info, rel(png), duration_ms, started_at)
+    info["duration_scope"] = "core operation through capture/signature/crash/toast checks; excludes connection, event write and response"
+    # 会话记录沿用本地日期字符串，在写入时将电脑毫秒时间转换回原格式。
+    log_auto("act", f"act {args.action}", detail, info, rel(png), duration_ms,
+             datetime.fromtimestamp(start_time_pc / 1000).isoformat(timespec="milliseconds"))
 
     _texts = _view["texts"]
     nodes = _view["nodes"]
     payload = {
         "action": action,
         **info,
+        "toast": toast_text,
         "evidence": {"png": str(png), "xml": str(xml), "meta": str(meta)},
         # 「下一步能点什么」精简清单放最前 —— 直接从上一层的返回走到下一步，
         # **不需要再单独 observe 拿坐标**（那会多花 2s 工具 + 10~15s 决策等待）。
@@ -672,7 +689,7 @@ def main() -> None:
                  "`next` 只含可点控件，`texts` 是本页不可点文字（最多 20 条）。"
                  "判断「某字段/某功能在不在」看 texts 或 nodes，不要用 next 有没有；"
                  "texts_more>0 要看全就 full=true。"
-                 "toast 等浮层不在 nodes 里，用 android_read OCR"),
+                 "判断 「是否弹出了Toast」就看 toast 字段的值。"),
     }
     if _view["filter_fallback"]:
         # 过滤回退必须显式告知：否则 AI 以为自己看的是「被测 App 的界面」，
@@ -721,7 +738,7 @@ def main() -> None:
         payload["hint"] = ("⛔ 检测到被测/关联包崩溃 → 立即停止执行："
                            "session.py finding --status BLOCKED ... 然后 "
                            "session.py finish --status BLOCKED ...；不要继续下一步")
-    emit(True, payload)
+    return payload
 
 
 if __name__ == "__main__":

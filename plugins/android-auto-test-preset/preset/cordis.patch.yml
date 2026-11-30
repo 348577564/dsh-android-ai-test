@@ -560,7 +560,7 @@
                             | 有没有加号 / 对勾 / 图标 | `android_vision` —— OCR 认不了图标 |
                             | 是不是灰色 / 什么颜色 | `android_vision` |
                             | 布局怎么排的、有没有被挡 | `android_layout_check` 取坐标，再 `android_vision` 核对 |
-                            | toast 说了什么 | 动作后截图里若有就 OCR 读；截图没抓到（toast 已消失）用 `android_logcat` 找文案 |
+                            | toast 是否弹出、toast 内容 | `android_act` 会返回 toast 字段； |
                             
                             一个结论确认过就不换方法重复验（布局类是例外：layout_check 取坐标 + vision 核对画面，属双证）。
                             
