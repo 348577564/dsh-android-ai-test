@@ -59,6 +59,25 @@ def _():
     assert checkpoint.parse_expect("activity=A|B") == {"activity": ["A", "B"]}
 
 
+@case("★ CR-F2：逗号重复键必须报错，不能静默把 AND 放宽成 OR")
+def _():
+    assert expect_raises(checkpoint.parse_expect, "rid=a,rid=b")
+    assert expect_raises(checkpoint.parse_expect, "activity=A,activity=B")
+    try:
+        checkpoint.parse_expect("rid=a,text=b,rid=c")
+    except checkpoint.ExpectSpecError as exc:
+        assert "重复" in str(exc), str(exc)
+    else:
+        raise AssertionError("逗号重复键没有报错")
+
+
+@case("★ CR-F3：单值里的 键= 是合法字面文本，不被跨键检测误报")
+def _():
+    assert checkpoint.parse_expect("text=rid=123") == {"text": ["rid=123"]}
+    assert checkpoint.parse_expect("text=activity=登录") == {"text": ["activity=登录"]}
+    assert checkpoint.parse_expect("desc=text=完成") == {"desc": ["text=完成"]}
+
+
 @case("parse：未知键必须报错，不能静默丢弃")
 def _():
     assert expect_raises(checkpoint.parse_expect, "TaskId=xxx")

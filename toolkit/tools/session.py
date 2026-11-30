@@ -274,10 +274,12 @@ def _check_gate(db, session_id: int) -> tuple[dict | None, str]:
 
     ★ 这里的两个判断都是结构性的，不看语义：
 
-    ① **两次勾选之间必须产生新的看/动事件** —— 否则就是会话末尾连着打勾。
-       判据只比 seq：上一条 finding 的证据 seq 必须严格小于本次除 check 之外
-       的最大 seq。不需要新列（上一条 finding 的证据事件本来就在库里）。
-    ② **证据只能是当下这一帧** —— 取最后一条带证据的事件，参数里**不提供**
+    ① **两次勾选之间必须产生新的带证据帧** —— 否则就是会话末尾连着打勾。
+       判据只比 seq：上一条 finding 的证据 seq 必须严格小于本次最新带证据
+       事件的 seq。没有证据的 state / logcat / perm-intent 等事件也会递增
+       seq，**不算数**（CR-F1：旧版把它们算进 cur_max，导致中间插一条无
+       证据事件后，第二次勾选仍绑回同一张旧图）。
+    ② **证据只能是当下这一帧** —— 取 seq 最大的带证据事件，参数里**不提供**
        `--event`，所以从设计上就没法回头挑一个「更有利」的旧帧。
     """
     events = db.list_events(session_id)
@@ -285,29 +287,29 @@ def _check_gate(db, session_id: int) -> tuple[dict | None, str]:
         return None, ("本会话还没有任何事件 —— 先 observe 或 act 一步，"
                       "勾选必须绑在当下这一帧上")
     by_id = {e.get("id"): e for e in events}
-    # check 事件不算「看/动」：把它算进去，"连着打勾"的判据就永远成立不了了。
-    cur_max = max((e.get("seq") or 0) for e in events
-                  if e.get("kind") != "check")
     last_seq = 0
     for finding in db.findings_of(session_id):
         for eid in finding.get("event_ids") or []:
             ev = by_id.get(eid)
             if ev:
                 last_seq = max(last_seq, ev.get("seq") or 0)
-    if last_seq and cur_max <= last_seq:
-        return None, (
-            "自上一次勾选之后没有产生新的看/动事件 —— 不能连着打勾。"
-            "先做一步（observe 或 act）看到新状态，再勾下一条。"
-            "为什么卡这个：会话末尾连着打勾时，人只能凭记忆回填，"
-            "证据必然从前面挑，判出来的结论和当帧对不上。")
-    frame = None
-    for ev in reversed(events):
-        if ev.get("evidence"):
-            frame = ev
-            break
-    if frame is None:
+    # ★ CR-F1：候选只能是「带证据」的事件；无证据事件（state grant/clear、
+    #   logcat、perm-intent、只读文本调用）虽然也递增 seq，但留不下可判的帧，
+    #   旧版把它们算进 cur_max 后，第二次勾选会绑回第一次那张旧图。
+    candidates = [e for e in events if e.get("evidence")]
+    if last_seq:
+        candidates = [e for e in candidates if (e.get("seq") or 0) > last_seq]
+    if not candidates:
+        if last_seq:
+            return None, (
+                "自上一次勾选之后没有产生新的截图/视图树 —— 不能连着打勾。"
+                "先做一步（observe 或 act）看到新状态，再勾下一条。"
+                "为什么卡这个：会话末尾连着打勾时，人只能凭记忆回填，"
+                "证据必然从前面挑，判出来的结论和当帧对不上。")
         return None, ("本会话还没有任何带证据的事件（截图/视图树）—— "
                       "先 observe 或 act 一步；只读文本的调用留不下可判的证据")
+    # 取 seq 最大的一张，不依赖 list_events 的返回顺序；id 只作并列兜底。
+    frame = max(candidates, key=lambda e: (e.get("seq") or 0, e.get("id") or 0))
     return frame, ""
 
 

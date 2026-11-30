@@ -10,7 +10,8 @@ AI 不必再花 10~15s 读 dump 自己认页面（那是会话时长的大头）
        短类名按「完整类名段」匹配（endswith("." + v)），既能命中漂移后的全名，
        又不会把 EditTimetableActivity 误判成 TimetableActivity。
     2. 页面内 —— 用 rid / text / desc 语义锚点（控件 id、界面文字）。
-       多个键用逗号组合（AND），全部满足才算命中。
+       多个键用逗号组合（AND），全部满足才算命中；同一个键在逗号段里
+       重复出现（rid=a,rid=b）会抛错 —— 那不是 AND，是静默放宽成 OR。
     3. 同一键的多个候选值用竖线 OR（如 activity=A|B）；竖线**不能跨键**，
        跨键（如 rid=a|text=b）会抛错 —— 它曾被静默曲解成 rid 的两个候选值，
        永远不可能命中，「看着验了其实没验」比不写更危险。
@@ -82,20 +83,29 @@ def parse_expect(spec: str | None) -> dict:
         if key not in EXPECT_KEYS:
             bad.append(f"{key_raw}（只认 {'/'.join(EXPECT_KEYS)}）")
             continue
+        # ★ CR-F2：逗号表示 AND，同一个键写两次不可能是 AND（一个控件
+        #   不会有两个 id），旧版 extend 后反而变成 OR，等于静默放宽判据。
+        if key in conds:
+            bad.append(f"{key_raw}（逗号分隔的多个段落里重复出现；"
+                       "同一键只能写一次，多个候选值用竖线：rid=a|b）")
+            continue
         vals = [v.strip() for v in val.split("|") if v.strip()]
         # ★ 跨键 OR 必须报出来：旧版把 `rid=a|text=b` 解析成
         #   rid=['a', 'text=b']，判定永远不可能命中，但表面上「写了检查点」——
         #   比不写更危险（用户 m08462：真 PASS 必须永远是真的 PASS）。
-        cross = [v for v in vals if _KEY_IN_VALUE_RE.match(v)]
-        if cross:
-            bad.append(f"{key_raw}=... 中的 {'|'.join(cross)}（竖线 | 只能连接"
-                       "同一个键的候选值，不能跨键；多键之间用逗号："
-                       "activity=A,rid=b）")
-            continue
+        # ★ CR-F3：只有真的用了竖线（多候选）时才做跨键检测；单值里含
+        #   `rid=` / `activity=` 是合法字面文本（如 text=rid=123），别误报。
+        if len(vals) > 1:
+            cross = [v for v in vals if _KEY_IN_VALUE_RE.match(v)]
+            if cross:
+                bad.append(f"{key_raw}=... 中的 {'|'.join(cross)}（竖线 | 只能连接"
+                           "同一个键的候选值，不能跨键；多键之间用逗号："
+                           "activity=A,rid=b）")
+                continue
         if not vals:
             bad.append(f"{key_raw}=（值为空）")
             continue
-        conds.setdefault(key, []).extend(vals)
+        conds[key] = list(vals)
     if bad:
         raise ExpectSpecError(
             "检查点写法无效：" + "；".join(bad)

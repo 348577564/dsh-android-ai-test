@@ -212,6 +212,21 @@ def _():
         assert "连着打勾" in why, why
 
 
+@case("★ CR-F1：中间只插无证据事件 → 仍拒绝，不能复用第一次那张旧图")
+def _():
+    with _Fx() as fx:
+        sid = fx.session()
+        first = fx.frame(sid)
+        fx.db.add_finding(sid, "PASS", "预期1 x", "看到了", "",
+                          event_ids=[first], expect_id=1, expect_label="1")
+        # state/perm-intent/logcat 这类调用会递增 seq，但留不下证据。
+        fx.db.log_event(sid, "state", "state grant", "授了个权",
+                        {"package": PKG, "activity": "X", "sig": []})
+        frame, why = sess._check_gate(fx.db, sid)
+        assert frame is None, frame
+        assert "截图/视图树" in why or "连着打勾" in why, why
+
+
 @case("中间补了一次 observe（有证据）→ 门禁重新放行，证据是新的那一帧")
 def _():
     with _Fx() as fx:
