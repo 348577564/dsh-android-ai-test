@@ -386,7 +386,10 @@ button:disabled { opacity: .5; cursor: default; }
    风格：**所有列（表头 + 数据）统一居中**。
    列宽按内容实测确定；标题列设上限 230px，避免 1fr 独吞剩余空间。 */
 .list-table.recs .lt-head, .list-table.recs .lt-row {
-  grid-template-columns: 30px 38px minmax(140px, 230px) 62px 78px
+  /* 大屏留白修复：标题列用 fr 吸收剩余宽度，别写死 230px 上限 ——
+     固定上限时整张表只到 ~1100px，右边一大片空白；用例库表用 fr 就很满。
+     保留 min 140px + min-width 1040px，窄屏仍能横向滚动不挤烂。 */
+  grid-template-columns: 30px 38px minmax(140px, 1fr) 62px 78px
                          112px 58px 92px minmax(245px, 270px);
 }
 .list-table.recs { overflow-x: auto; }
@@ -401,6 +404,10 @@ button:disabled { opacity: .5; cursor: default; }
 /* 所有列统一居中（表头 + 数据） */
 .list-table.recs .lt-head > span,
 .list-table.recs .lt-row > span { text-align: center; }
+/* 标题列是 fr 宽列：大屏下会拉得很宽，左对齐 + 留内边距，
+   否则标题文字飘在很宽单元格的正中间很难读。 */
+.list-table.recs .lt-head > span.c-title,
+.list-table.recs .lt-row > span.c-title { text-align: left; padding-left: 4px; }
 /* 例外：操作列是按钮组，用 flex 居中（text-align 对 flex 容器不生效） */
 .list-table.recs .lt-row .c-act { justify-content: center; }
 .list-table.recs .lt-head .c-act { text-align: center; }
