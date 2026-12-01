@@ -586,7 +586,7 @@ android_act …
 |---|----------------------------------|
 | `next` | **下一步能点什么**（精简可点清单，含坐标与文字）       |
 | `activity` / `nodes` | 当前画面状态（断言用）                      |
-| `toast` | 这一步操作后捕捉到的 toast （未捕获到时为 `null`） |
+| `toast` | 这一步操作后由 logcat 补采的 toast；`null` 只表示没抓到、**不等于没弹**（判 toast 先看截图 OCR） |
 
 > ⚠️ **说"某元素不存在"之前，先把 `texts` 看一遍** ——
 > `texts` 是本页**不可点**文字（默认就带，最多 20 条），`next`/`nodes` 只有可点控件。
@@ -595,6 +595,10 @@ android_act …
 
 > ⚠️ **验证类步骤看 `texts` + `activity` + `toast` 就够**（默认返回就带），
 > **不需要为断言单独加 `full=true`** —— 只有要 bounds/rid 精确位置、或 `texts_more>0` 时才加。
+>
+> **判 toast 走三层**：① 先 `android_read` OCR 读本次 action 的 `evidence.png` 截图（截图抓到最准）→
+> ② 截图没抓到再看 `toast` 字段（logcat 补采）→ ③ 都没有就如实写「未捕捉到 toast」。
+> **`toast=null` 只表示工具没抓到，不等于没弹**，绝不能据此判 PASS。
 
 > ⚠️ **纯验证步也不要"做个小动作"来凑一次返回。**
 >

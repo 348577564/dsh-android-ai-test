@@ -666,6 +666,9 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
         detail += (" · ✅检查点命中" if _ck["ok"]
                    else " · ⚠️检查点未命中: " + "; ".join(_ck["missed"]))
     duration_ms = round((time.perf_counter() - t0) * 1000)
+    # ★ 让 toast 落进 data_json：原来只在 payload 里给 AI，库里查不到，
+    #   事后复盘/webui 回放看不到这一帧抓到的 toast 原文。
+    info["toast"] = toast_text
     info["duration_scope"] = "core operation through capture/signature/crash/toast checks; excludes connection, event write and response"
     # 会话记录沿用本地日期字符串，在写入时将电脑毫秒时间转换回原格式。
     log_auto("act", f"act {args.action}", detail, info, rel(png), duration_ms,
@@ -689,7 +692,9 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
                  "`next` 只含可点控件，`texts` 是本页不可点文字（最多 20 条）。"
                  "判断「某字段/某功能在不在」看 texts 或 nodes，不要用 next 有没有；"
                  "texts_more>0 要看全就 full=true。"
-                 "判断 「是否弹出了Toast」就看 toast 字段的值。"),
+                 "判断 toast 走三层：① 先 `android_read` OCR 读本次 evidence.png 截图（截图抓到最准，优先）；"
+                 "② 截图没抓到再看本返回的 `toast` 字段（logcat 补采）；"
+                 "③ 都没有就如实写「未捕捉到 toast」—— toast=null 只表示没抓到、不等于没弹，别据此判 PASS。"),
     }
     if _view["filter_fallback"]:
         # 过滤回退必须显式告知：否则 AI 以为自己看的是「被测 App 的界面」，

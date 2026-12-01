@@ -33,7 +33,9 @@
 
 # ── 设备通信 ────────────────────────────────────────────────────────
 adbutils>=2.0.0
-uiautomator2>=3.0.0
+# toast 的 logcat 补采依赖 u2 server 3.7.1+（u2.jar 0.4.1 才会打 detect toast 日志）；
+# 低版本不报错、只是 toast 字段恒 null，此时按 SKILL 三层优先级走截图 OCR 兜底。
+uiautomator2>=3.7.1
 
 # ── OCR：读 UI 树拿不到的内容（toast / Canvas 自绘控件）─────────────
 # rapidocr 3.x 把推理引擎做成可插拔，默认走 onnxruntime，所以两个都要装。

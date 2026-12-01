@@ -311,16 +311,20 @@ def _():
         raise AssertionError("up 失败被吞了")
 
 
-@case("★ run：down 就失败 → 不尝试抬手（手都没按下去）")
+@case("★ run：down 就失败 → 仍尝试抬手（响应丢失时手指可能已按下，不抬手更危险）")
 def _():
     t = FakeTouch(fail_on={"down"})
     clock = FakeClock()
+    raised = False
     try:
         mss.run_swipe(FakeDevice(t), (10, 10), [{"type": "hold", "dur": 10}],
                       clock=clock, sleep=clock.sleep)
-    except RuntimeError:
-        pass
-    assert t.calls == [], t.calls
+    except RuntimeError as exc:
+        raised = True
+        assert "device gone" in str(exc)
+    assert raised, "down 的原始异常应当外抛"
+    # down 抛异常时 FakeTouch 在 raise 前不 append，但 finally 仍会尝试抬手。
+    assert t.calls == [("up", 10, 10)], t.calls
 
 
 @case("run：空 stages 也能安全按一下再抬手")
