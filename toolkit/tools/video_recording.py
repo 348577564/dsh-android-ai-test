@@ -170,7 +170,8 @@ def start_video_recording(serial: str | None, record_dir: Path,
            "--serial", serial, "--video-dir", str(video_dir), "--scrcpy", scrcpy]
     flags = 0
     if os.name == "nt":
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        # CREATE_NO_WINDOW is ignored when combined with DETACHED_PROCESS.
+        flags = subprocess.CREATE_NO_WINDOW
     try:
         with (video_dir / "worker.log").open("ab") as log:
             proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -333,6 +334,7 @@ def _launch_segment(scrcpy: str, serial: str, current_file: Path, video_dir: Pat
         with log_path.open("ab") as log:
             proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
                                     stdout=log, stderr=log,
+                                    creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),
                                     start_new_session=(os.name != "nt"))
         deadline = time.monotonic() + 20
         started = False
