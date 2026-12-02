@@ -628,14 +628,19 @@ class SessionDB:
                 raise ValueError("Finish requires an existing unfinished session")
             findings = conn.execute("SELECT * FROM findings WHERE session_id=?", (session_id,)).fetchall()
             statuses = {finding["status"] for finding in findings}
-            if row["terminated"] and status != "BLOCKED":
-                raise ValueError("Terminated sessions must finish BLOCKED")
+            # ★ 用户裁决 2026-12-02：崩溃/ANR 无论哪个包，结论一律 FAIL。
+            #   终态（terminated）只由 target/related 崩溃写入，所以终态会话只收 FAIL。
+            if row["terminated"] and status != "FAIL":
+                raise ValueError("Terminated (crash/ANR) sessions must finish FAIL")
             if status == "PASS":
                 # PASS 只允许 PASS findings —— 一条 FAIL 都不能有
                 if not findings or not statuses <= {"PASS"}:
                     raise ValueError(
                         "PASS requires all findings PASS (no FAIL, no BLOCKED)")
-            if status == "FAIL" and "FAIL" not in statuses:
+            if status == "FAIL" and "FAIL" not in statuses and not row["terminated"]:
+                # ★ 崩溃终止的 FAIL 豁免「必须有 FAIL finding」：那是工具裁决
+                #   （crash_detected 事件本身就是证据），reap/abandon 代为收尾时
+                #   库里本来就没有 AI 写的 finding，不能卡死在这。
                 raise ValueError("FAIL requires a FAIL finding")
             if status in ("BLOCKED", "ERROR") and not summary.strip():
                 raise ValueError("BLOCKED/ERROR requires a reason in summary")
@@ -643,7 +648,10 @@ class SessionDB:
             _body = self._strip_stats_line(summary).rstrip()
             _stats = self._stats_line(findings)
             summary = f"{_body}\n{_stats}" if _body else _stats
-            if status not in ("ERROR", "BLOCKED") and recording_issues(Path(self.path).parent, session_id):
+            # ★ terminated 豁免录屏完整性检查：终态会话只收 FAIL，而录屏不完整时
+            #   只放行 ERROR/BLOCKED —— 不豁免就死锁（崩溃会话永远收不了尾）。
+            if (status not in ("ERROR", "BLOCKED") and not row["terminated"]
+                    and recording_issues(Path(self.path).parent, session_id)):
                 raise ValueError("Recording/ledger is incomplete; finish ERROR/BLOCKED with a reason")
             for finding in findings if status in ("PASS", "FAIL") else []:
                 if finding["status"] not in ("PASS", "FAIL"):

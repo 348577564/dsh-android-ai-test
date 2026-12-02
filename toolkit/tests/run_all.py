@@ -37,6 +37,7 @@ MODULES = [
     "test_case_key.py",
     "test_checklist.py",
     "test_checkpoint.py",
+    "test_crash_verdict.py",
     "test_db_rows.py",
     "test_export_steps.py",
     "test_knowledge_hint.py",

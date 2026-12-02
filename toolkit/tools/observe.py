@@ -166,12 +166,12 @@ def main() -> None:
     if alert:
         payload["alert"] = alert
     if terminate:
-        # 硬性终止信号：AI 必须立即 finish(BLOCKED)，不要再发下一个动作
+        # 硬性终止信号：AI 必须立即 finish(FAIL)，不要再发下一个动作
         payload["terminate"] = True
         payload["terminate_reason"] = alert
         payload["hint"] = ("⛔ 检测到被测/关联包崩溃 → 立即停止执行："
-                           "session.py finding --status BLOCKED ... 然后 "
-                           "session.py finish --status BLOCKED ...；不要继续下一步")
+                           "记 FAIL（有清单 check --status FAIL / 没有 finding --status FAIL），"
+                           "再 session.py finish --status FAIL ...；不要继续下一步")
     emit(True, payload)
 
 

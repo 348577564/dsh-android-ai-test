@@ -2000,8 +2000,9 @@ def guard_terminated(tool: str) -> None:
             "error": f"会话 #{sid} 已终止，拒绝执行 {tool}",
             "reason": reason,
             "hint": ("被测/关联包已崩溃/ANR —— 本 case 到此结束，不要做多余的事。"
-                     "请记 BLOCKED finding 并 finish --status BLOCKED 收尾，"
-                     "然后继续下一条用例。"),
+                     "请记 FAIL 结论（有清单用 check --status FAIL，没有用 "
+                     "finding --status FAIL），再 finish --status FAIL 收尾，"
+                     "然后继续下一条用例。崩溃/ANR 无论崩的是哪个包，一律 FAIL。"),
         })
         sys.exit(3)  # 独立退出码，便于调用方区分"被拦截"与"执行失败"
     if status and status != "running":

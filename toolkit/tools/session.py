@@ -603,7 +603,7 @@ def main() -> None:
                         "不声明则靠首个 observe 回填前台包——但被测 App 崩溃后"
                         "前台会回落到桌面，会把被测包崩溃误判成 other")
     s.add_argument("--related", default="",
-                   help="关联包（逗号分隔），其崩溃同样按 BLOCKED 处理；"
+                   help="关联包（逗号分隔），其崩溃同样按 FAIL 处理（崩溃一律 FAIL）；"
                         "权限框宿主默认已含")
     s.add_argument("--no-restart", action="store_true", dest="no_restart",
                    help="跳过冷启动复位。**默认会 force-stop 并冷启动被测包**，"
@@ -1131,6 +1131,8 @@ def main() -> None:
             out["note"] = "已清除崩溃终态，会话恢复运行"
             out["was_terminated"] = True
             out["terminate_reason"] = was_terminated
+            out["crash_note"] = ("提醒：本会话已记录过崩溃，最终结论仍不能是 PASS"
+                                 "（finish 会硬拒）；按现行口径应判 FAIL")
         print(json.dumps(out, ensure_ascii=False))
     elif args.cmd == "finish":
         sid = args.id if getattr(args, "id", None) else current_session()
@@ -1144,6 +1146,17 @@ def main() -> None:
         #   目录不在就不拼（_video_dir=None），并把这件事写进返回，让人看得见。
         _stale_run = bool(_run_id) and run_dir_missing(_run_id)
         _video_dir = None if _stale_run else run_dir_path(_run_id)
+        # ★ 崩溃闸门（用户裁决 2026-12-02）：会话里出现过崩溃/ANR ——
+        #   **无论崩的包与被测是否相关**，本条用例结论一律 FAIL。
+        #   崩溃是真实质量信号，BLOCKED 会把它稀释成「没有结论」；无关包崩溃
+        #   也说明这台设备/版本当时的状态不可信。target/related 崩溃在
+        #   db.finish_session 里已由终态强制 FAIL，这里兜住 other 不终止的场景。
+        _crash_n = db.count_crash_events(sid)
+        if _crash_n and args.status == "PASS":
+            raise SystemExit(
+                "本会话检测到 %d 个崩溃/ANR 事件 —— 无论崩的包与被测是否相关，"
+                "本次都不能判 PASS。结论请改 FAIL，并在 summary 写明崩溃包、"
+                "类型（CRASH/ANR）与 crash.log 证据路径。" % _crash_n)
         # ★ checklist 对账：判 PASS 时清单必须全勾完。
         #   漏勾的预期 = "这条根本没验证" —— 按四态语义那是 BLOCKED，不是 PASS。
         #   放在 finish_session 之前拦：那一步已经会因「PASS 却含非 PASS finding」
@@ -1165,7 +1178,7 @@ def main() -> None:
             raise SystemExit(
                 "还有 %d 条预期没勾，不能判 PASS：\n  %s\n"
                 "  每条预期都要有自己的一条结论；漏勾说明这条没验证到。\n"
-                "  真没机会验的（前置不成立 / 进不去 / 崩溃），结论用 BLOCKED "
+                "  真没机会验的（前置不成立 / 进不去 / 页面打不开），结论用 BLOCKED "
                 "并在 summary 里写明原因。"
                 % (len(_pend),
                    "\n  ".join(f"预期{it['label']} {it['text'][:60]}"
@@ -1185,7 +1198,7 @@ def main() -> None:
             clear_current(sid)
         except (ValueError, OSError) as error:
             cleanup_warning = f"Conclusion committed, but current pointer cleanup failed: {error}"
-        crash_n = db.count_crash_events(sid)
+        crash_n = _crash_n  # PASS 闸门处已算过，直接复用
         stats = db.finding_stats(sid)
         self_check = []
         if _items and _pend:
@@ -1240,9 +1253,8 @@ def main() -> None:
 
         out = {"ok": ok, "session_id": sid, "crash_events": crash_n,
                "findings": stats, "self_check": self_check,
-               "hint": (f"本会话有 {crash_n} 个崩溃事件——若涉及被测/关联包，"
-                        "结论应为 BLOCKED 且报告需附 crash.log 证据路径；"
-                        "无关包崩溃仅需在报告中说明")
+               "hint": (f"本会话有 {crash_n} 个崩溃/ANR 事件 —— 无论崩的包与被测"
+                         "是否相关，结论都应为 FAIL，报告需附崩溃包与 crash.log 证据路径")
                if crash_n else "无崩溃事件"}
         out["video_recording"] = _video_result
         # 旧会话（hex12 run_id）的运行目录早已不存在：显式报出来，
@@ -1298,9 +1310,10 @@ def main() -> None:
             raise SystemExit(
                 f'abandon 需要原因：session.py abandon --id {sid} --reason "为什么作废"\n'
                 "  原因会写进 summary —— 不然半年后没人知道这条为什么没结论。")
-        # 崩溃终止过的会话只能落 BLOCKED（db.finish_session 里写死的规矩），
-        # 这里跟着让步，别让人卡在一个想不通的 ValueError 上。
-        final = "BLOCKED" if row.get("terminated") else "ERROR"
+        # 崩溃终止过的会话只能落 FAIL（db.finish_session 里写死的规矩：
+        # 崩溃/ANR 无论哪个包一律 FAIL），这里跟着走，
+        # 别让人卡在一个想不通的 ValueError 上。
+        final = "FAIL" if row.get("terminated") else "ERROR"
         _run_id = row.get("run_id")
         _stale_run = bool(_run_id) and run_dir_missing(_run_id)
         _video_dir = None if _stale_run else run_dir_path(_run_id)
@@ -1315,9 +1328,9 @@ def main() -> None:
         emit(True, {"session_id": sid, "status": final, "reason": reason,
                     "stale_run_id": _stale_run,
                     "video_recording": _video_result,
-                    "note": ("已作废收尾，不计入用例通过率；"
-                             + ("该会话曾被崩溃终止，按规矩落 BLOCKED；"
-                                if final == "BLOCKED" else "进 ERROR 桶；")
+                    "note": (("该会话曾被崩溃终止，按规矩落 FAIL（进失败率）；"
+                              if final == "FAIL" else
+                              "已作废收尾，不计入用例通过率；进 ERROR 桶；")
                              + "证据目录保留不动")})
     elif args.cmd == "reap":
         # 回收僵尸会话：running 但长时间无新事件。
@@ -1345,8 +1358,8 @@ def main() -> None:
                       f"（阈值 {args.idle_min:g} 分钟），最后活动 {s['last_activity']}，"
                       f"已记 {s['events']} 个事件")
             try:
-                # 崩溃终止过的只能落 BLOCKED（finish_session 的规矩）
-                final = "BLOCKED" if s["terminated"] else "ERROR"
+                # 崩溃终止过的只能落 FAIL（finish_session 规矩：崩溃/ANR 一律 FAIL）
+                final = "FAIL" if s["terminated"] else "ERROR"
                 _run_id = (db.get_session(s["id"]) or {}).get("run_id")
                 db.finish_session(s["id"], final, reason)
                 # 录屏收尾放结论之后，且用短超时：reap 是设备卡死时的救命命令，

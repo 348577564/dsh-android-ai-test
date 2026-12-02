@@ -1,9 +1,9 @@
 """logcat：崩溃/ANR 取证 + 分级检测。
 
-分级规则（崩溃对用例结论的影响）：
-  target   被测包崩溃/ANR            → 用例应判 BLOCKED（AI 记 finding + finish）
-  related  关联包（会话声明的 + 权限框）崩溃/ANR → 同 BLOCKED
-  other    无关包崩溃                → 仅记录，测试报告中说明即可
+分级规则（用户裁决 2026-12-02：崩溃/ANR 无论哪个包，结论一律 FAIL）：
+  target   被测包崩溃/ANR            → 立即终止会话，用例判 FAIL（AI 记 FAIL + finish）
+  related  关联包（会话声明的 + 权限框）崩溃/ANR → 同样立即终止，判 FAIL
+  other    无关包崩溃                → 不打断执行（可继续验完剩余预期），但最终结论必须是 FAIL（finish 硬拒 PASS）
 
 每条崩溃自动抓"崩溃时刻前 20s"的 main+system+crash 日志落盘为证据。
 会话 start 时执行 logcat -G 5M 扩缓冲防冲 + 清 crash 缓冲区归因。
@@ -252,13 +252,15 @@ def detect(d, target: str | None, related: list[str],
 def verdict(crash: dict | None) -> dict:
     """把崩溃检测结果翻译成**处置指令**（act/observe 共用，避免两处逻辑漂移）。
 
-    规则（用户明确要求）：**被测/关联包崩溃一次即 BLOCKED，不再等等看**。
-    偶发崩溃与必现崩溃在"已经崩过一次"这件事上没有区别——继续跑只会让
-    后续步骤建立在不可信的环境上，所以立即停、立即 BLOCKED。
+    规则（用户裁决，2026-12-02 更新）：
+      ① **被测/关联包崩溃一次即终止，不再等等看**——偶发崩溃与必现崩溃在
+        「已经崩过一次」这件事上没有区别，继续跑只会让后续步骤建立在不可信的环境上；
+      ② **崩溃/ANR 无论崩的是哪个包，结论一律 FAIL**——崩溃是真实质量信号，
+        BLOCKED 会把它稀释成「没有结论」；无关包崩溃不打断执行，但 finish 硬拒 PASS。
 
     返回 {"blocked": bool, "scope":..., "message":..., "kind":...}
-      - blocked=True  → 必须记 BLOCKED finding 并立即 finish，**停止后续步骤**
-      - blocked=False → 仅记录（无关包），不阻断
+      - blocked=True  → 必须记 FAIL 结论并立即 finish，**停止后续步骤**
+      - blocked=False → 无关包：不打断执行，但最终结论必须是 FAIL
     """
     if not crash or not crash.get("new"):
         return {"blocked": False, "kind": "none", "message": ""}
@@ -271,13 +273,15 @@ def verdict(crash: dict | None) -> dict:
         return {
             "blocked": True, "scope": scope, "kind": "stop",
             "message": (f"{who} {proc} 发生{what}（已取证 crash.log）→ "
-                        f"**立即停止后续步骤**：记 BLOCKED finding（写明异常类型与栈顶）"
-                        f"并以 BLOCKED finish。崩溃一次即判 BLOCKED——"
-                        f"偶发崩溃同样说明环境不可信，不要继续往下跑。"),
+                        f"**立即停止后续步骤**：记 FAIL 结论（写明崩溃包与现象，"
+                        f"不读栈）并 finish --status FAIL。崩溃一次即判 FAIL——"
+                        f"崩溃是真实质量信号，不要把它稀释成 BLOCKED。"),
         }
     return {
         "blocked": False, "scope": scope, "kind": "note",
-        "message": f"无关包 {proc} 发生{what}（不影响本用例判定，报告中说明即可）",
+        "message": (f"无关包 {proc} 发生{what}（已取证 crash.log）→ 不打断本次执行，"
+                    f"可继续验完剩余预期；但本会话最终结论必须是 **FAIL**"
+                    f"（summary 写明崩的包）—— finish 会拒绝 PASS。"),
     }
 
 
