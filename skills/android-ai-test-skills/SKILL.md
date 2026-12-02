@@ -662,7 +662,7 @@ android_act …
 | 确认提示语/字段文字 | **`texts`**（默认就有）；`texts_more>0` 或需要 bounds 时 `full=true` |
 | 判置灰/颜色/图标点亮/有无某图标 | `android_vision` |
 | UI 树里完全找不到（自绘控件） | `android_vision`，或 `android_read` OCR |
-| toast 说了什么 | 动作后那一帧截图里若有就 `android_read` OCR 读；截图里没抓到（toast 已消失）用 `android_logcat` 找文案 |
+| toast 说了什么 | ① `android_read` OCR 读本次动作截图（最强证据）→ ② 截图没有再看 `android_act` 返回的 `toast` 字段（来自 logcat，可信）→ ③ 都没有就说明确实没弹 toast |
 
 **看图的唯一工具是 `android_vision`**：
 
