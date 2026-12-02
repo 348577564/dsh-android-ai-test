@@ -596,7 +596,7 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
         fail(f"动作已执行但采集失败: {e} | action={action}")
 
     # 最终截图和 XML 完成后，读取 “从本次动作开始后，到现在为止” 的 Toast 日志。
-    toast_text = timed_call("delect_toast_from_logcat", read_toast, d, start_time_pad)
+    toast_text = timed_call("detect_toast_from_logcat", read_toast, d, start_time_pad)
 
     # 崩溃自动检测（分级 + 20s 上下文取证，crash.log 落在当前步骤证据目录）
     failure = None
@@ -691,9 +691,10 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
                  "`next` 只含可点控件，`texts` 是本页不可点文字（最多 20 条）。"
                  "判断「某字段/某功能在不在」看 texts 或 nodes，不要用 next 有没有；"
                  "texts_more>0 要看全就 full=true。"
-                 "判断 toast 走三层：① 先 `android_read` OCR 读本次 evidence.png 截图（截图抓到最准，优先）；"
-                 "② 截图没抓到再看本返回的 `toast` 字段（logcat 补采）；"
-                 "③ 都没有就如实写「未捕捉到 toast」—— toast=null 只表示没抓到、不等于没弹，别据此判 PASS。"),
+                 "判断 toast 走三层："
+                 "① 先用 `android_read` OCR 读本次 evidence.png 截图（截图抓到是最强力的证据）；"
+                 "② 截图中没有 toast 的话再看 `android_act` 返回的 `toast` 字段的值（数据来自 logcat，也是可信的）"
+                 "③ 都没有的话，就说明确实没有 toast。"),
     }
     if _view["filter_fallback"]:
         # 过滤回退必须显式告知：否则 AI 以为自己看的是「被测 App 的界面」，
