@@ -50,6 +50,7 @@ MODULES = [
     "test_run_pointer.py",
     "test_suspect_timeliness.py",
     "test_system_shade.py",
+    "test_toast.py",
 ]
 
 
