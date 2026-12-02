@@ -312,7 +312,7 @@ def main() -> None:
 
     t0 = time.perf_counter()
     start_time_pc = time.time_ns() // 1_000_000
-    start_time_pad = timed_call("toast_begin", read_device_time, d)
+    start_time_pad = timed_call("read_device_time", read_device_time, d)
 
     # 本次动作执行只分配一次证据路径，供截图和 XML 采集复用。后续流程若无特殊原因，不要重复调用 evidence_paths()，否则会创建一个多余的空目录。
     paths = evidence_paths(args.dir, args.name)
@@ -595,8 +595,8 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
     except Exception as e:  # noqa: BLE001
         fail(f"动作已执行但采集失败: {e} | action={action}")
 
-    # 最终截图和 XML 完成后，只读取一次本次动作开始后的 Toast 日志。
-    toast_text = timed_call("toast_collect", read_toast, d, start_time_pad)
+    # 最终截图和 XML 完成后，读取 “从本次动作开始后，到现在为止” 的 Toast 日志。
+    toast_text = timed_call("delect_toast_from_logcat", read_toast, d, start_time_pad)
 
     # 崩溃自动检测（分级 + 20s 上下文取证，crash.log 落在当前步骤证据目录）
     failure = None
@@ -679,7 +679,6 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
     payload = {
         "action": action,
         **info,
-        "toast": toast_text,
         "evidence": {"png": str(png), "xml": str(xml), "meta": str(meta)},
         # 「下一步能点什么」精简清单放最前 —— 直接从上一层的返回走到下一步，
         # **不需要再单独 observe 拿坐标**（那会多花 2s 工具 + 10~15s 决策等待）。
