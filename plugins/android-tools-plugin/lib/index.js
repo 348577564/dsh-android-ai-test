@@ -372,10 +372,8 @@ export function apply(ctx, config = {}) {
             return { ok: false, rejected: true, execution_state: 'not_executed',
               error: `multi_stage_swipe stages[${badStage}] 不合法：move 必须带 to，hold 不许带 to，dur 必须是 ≥1 的整数` }
           }
-        } else if (args.start !== undefined || args.stages !== undefined) {
-          return { ok: false, rejected: true, execution_state: 'not_executed',
-            error: 'start/stages 仅用于 multi_stage_swipe' }
         }
+
         const rest = [String(args.action || '')]
         if (args.action === 'multi_stage_swipe') {
           rest.push('--start', args.start, '--stages', JSON.stringify(args.stages))
