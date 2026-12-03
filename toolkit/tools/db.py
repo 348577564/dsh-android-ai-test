@@ -353,6 +353,12 @@ class SessionDB:
                          # ★ 翻转检测：被测版本(客观锚点) + 翻转来源标记(webui 高亮)
                           "ALTER TABLE sessions ADD COLUMN app_version TEXT",
                           "ALTER TABLE sessions ADD COLUMN reversal_from TEXT",
+        # ★ review BUG-5：previous_case_run 每次 check 都查一次，
+        #   ORDER BY id DESC 在无索引时是全表扫描。用例数会话数上去后
+        #   就能感知。两条部分索引（SQLite 不支持 IF NOT EXISTS 对索引
+        #   与列一起判，用 try/except 幂等）。
+        "CREATE INDEX IF NOT EXISTS idx_sessions_case_id ON sessions(case_id)",
+        "CREATE INDEX IF NOT EXISTS idx_sessions_title ON sessions(title)",
                           "ALTER TABLE events ADD COLUMN call_id TEXT",
                          # 结构化预期编号：#4 起 findings 能对齐"第几条预期"，
                          # 不再靠凑中文。expect_id 是按位置排的 1..N（机器比对用），
@@ -705,25 +711,36 @@ class SessionDB:
         """同一条用例上一次**有结论**的正式会话，含每条预期的判定原文。
 
         用途：翻转检测拿它当对比基准。为什么查库而不是只看 steps.yaml：
-        库是真相源（findings 带 expect_id/status/actual/note）；yaml 只是
-        库被手动清掉后的第二保险（回退逻辑在 session.py）。
+        库是真相源（findings 带 expect_id/status/actual/note）。
+        ★ review BUG-4 修正：**没有 steps.yaml 回退**——库查不到（被手动清掉）
+        就返回 None，翻转检测静默不生效（保守方向：不会误拦，只会漏提醒）。
+        steps.yaml 的 checks[] 快照只是事后审计用，不参与判定。
 
-        匹配口径：优先 case_id，没有就用 title（start --case 时 title 是 md
-        首行，稳定）；排除自己和 running/diag。取 id 最大的一条 = 最近一次。
+        匹配口径（★ review BUG-3 加空值兜底）：case_id 非空且相等，或 title
+        非空且相等（start --case 时 title 是 md 首行，稳定）；两者都空就不匹配
+        —— 旧行为 `title = NULL` 恒 NULL 还算安全，但两条空 title 的会话会
+        互相匹配到错的基准。返回带 matched_by（case_id / title），上层可据此提示。
+        排除自己和 running/diag。取 id 最大的一条 = 最近一次。
         """
         conn = self._conn()
         row = conn.execute(
             "SELECT id, case_id, title, status, summary, app_version, started_at"
             " FROM sessions WHERE id != ? AND COALESCE(kind,'test')='test'"
             " AND status IN ('PASS','FAIL','BLOCKED','ERROR')"
-            " AND (case_id IS NOT NULL AND case_id = "
-            "      (SELECT case_id FROM sessions WHERE id=?)"
-            "      OR title = (SELECT title FROM sessions WHERE id=?))"
+            " AND ((CASE WHEN (SELECT case_id FROM sessions WHERE id=?) != ''"
+            "       THEN case_id = (SELECT case_id FROM sessions WHERE id=?)"
+            "       ELSE 0 END)"
+            "   OR (CASE WHEN (SELECT title FROM sessions WHERE id=?) != ''"
+            "       THEN title = (SELECT title FROM sessions WHERE id=?)"
+            "       ELSE 0 END))"
             " ORDER BY id DESC LIMIT 1",
-            (session_id, session_id, session_id)).fetchone()
+            (session_id, session_id, session_id, session_id, session_id)).fetchone()
         if not row:
             return None
         out = dict(row)
+        # ★ review BUG-3：告诉上层这次是靠什么匹配上的（title 匹配在用例
+        #   改名后会失配，翻转检测会静默失效 —— 上层可据此提示）
+        out["matched_by"] = "case_id" if out.get("case_id") else "title"
         fs = conn.execute(
             "SELECT expect_id, status, actual, note FROM findings"
             " WHERE session_id=? AND expect_id IS NOT NULL ORDER BY id",

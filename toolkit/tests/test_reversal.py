@@ -169,6 +169,47 @@ def _():
         assert fx.db.previous_case_run(alone) is None
 
 
+@case("★ review BUG-3：title / case_id 为空的会话不参与匹配（空值兜底）")
+def _():
+    with _Fx() as fx:
+        # 直接造两条 title/case_id 全空的会话：一条有结论、一条新的
+        a = fx.session()
+        b = fx.session()
+        fx.db._conn().execute(
+            "UPDATE sessions SET title='', case_id=NULL, status='FAIL' WHERE id=?", (a,))
+        fx.db._conn().commit()
+        # title 与 case_id 都是空 → 不能靠 title 撞车匹配到 a
+        assert fx.db.previous_case_run(b) is None
+
+
+@case("★ review BUG-3：matched_by 区分 case_id 匹配与 title 兜底")
+def _():
+    with _Fx() as fx:
+        old = fx.prev_fail(actual="旧现象")
+        new = fx.session()
+        prev = fx.db.previous_case_run(new)
+        assert prev is not None
+        # fixture 走 --case（case_id 有值）→ 应报 case_id 匹配
+        assert prev["matched_by"] == "case_id", prev
+        # 把 case_id 抹掉、title 保留 → 应退化成 title 匹配
+        fx.db._conn().execute(
+            "UPDATE sessions SET case_id=NULL WHERE id=?", (old,))
+        fx.db._conn().commit()
+        prev2 = fx.db.previous_case_run(new)
+        assert prev2 is not None and prev2["matched_by"] == "title", prev2
+
+
+@case("★ review BUG-6：BLOCKED→FAIL 不是翻转 —— check FAIL 不带【翻转自检】标记")
+def _():
+    with _Fx() as fx:
+        fx.prev_fail(status="BLOCKED")
+        new = fx.session()
+        # 上次 BLOCKED、这次判 FAIL：不是翻转，不该有反转标记
+        ctx = sess._reversal_context(fx.db, new)
+        is_rev, pf, kind = sess._reversal_of(ctx, 1, "FAIL")
+        assert not is_rev and pf is None and kind == "", (is_rev, pf, kind)
+
+
 # ─────────────────────────────── 翻转上下文
 
 @case("_reversal_context / _reversal_of：FAIL→PASS 认翻转，BLOCKED→PASS 也认，PASS→PASS 不认")

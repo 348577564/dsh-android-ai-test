@@ -1141,7 +1141,12 @@ def main() -> None:
                 % (target["label"], (_rev_pf.get("actual") or "")[:300]))
         _note = maybe_file(args.note)
         if _rev_pf is not None:
-            _why = args.reversal_why.strip() or "（未写理由）"
+            # ★ review BUG-2：BLOCKED→PASS 是软提醒（不拦），未写理由时
+            #   不能写成光秃秃的"（未写理由）"—— 看记录的人会以为是 Agent
+            #   故意留空。点明这是软提醒路径，不是漏写。
+            _why = (args.reversal_why.strip()
+                    or ("（未写理由，BLOCKED→PASS 为软提醒）" if _rev_kind == "BLOCKED"
+                        else "（未写理由）"))
             _marker = (f"【翻转自检】上次(#{_rev_ctx['prev_id']}·{_rev_kind})"
                        f"：{( _rev_pf.get('actual') or '')[:120]}"
                        f"；本次判 PASS 的理由：{_why}")
@@ -1168,7 +1173,9 @@ def main() -> None:
         if _rev_pf is not None:
             out["reversal"] = {"from": _rev_kind,
                                "prev_run": _rev_ctx["prev_id"],
-                               "why": args.reversal_why.strip() or "（未写理由）"}
+                               "why": (args.reversal_why.strip()
+                                       or ("（未写理由，BLOCKED→PASS 为软提醒）" if _rev_kind == "BLOCKED"
+                                           else "（未写理由）"))}
         if left:
             out["hint"] = ("还剩 %d 条没勾：%s —— 一条一条来，每条都先看到新状态"
                            % (len(left), "、".join(f"预期{it['label']}" for it in left)))
@@ -1259,6 +1266,22 @@ def main() -> None:
         summary = maybe_file(args.summary)
         _session_row = db.get_session(sid) or {}
         _run_id = _session_row.get("run_id")
+        # ★ review BUG-1：start 时 --package 可能没传，版本读取落空 ——
+        #   而 observe 的 backfill_package 会把前台包回填进 sessions.package。
+        #   这里补读一次：版本锚点是翻转自检的客观依据，不能因为入口参数
+        #   省略就整条失效。
+        if not _session_row.get("app_version") and _session_row.get("package"):
+            try:
+                import common as _common_mod
+                _d = _common_mod.try_connect()
+                _txt = (_d.shell(f"dumpsys package {_session_row['package']}").output or "")
+                import re as _re
+                _m = _re.search(r"versionName=([^\s]+)", _txt)
+                if _m:
+                    db.set_app_version(sid, _m.group(1))
+                    _session_row["app_version"] = _m.group(1)
+            except Exception:
+                pass  # 设备不在/包不存在等，维持"版本已变/未知"的保守判定
         # ★ N-11：旧会话的 run_id 是 hex12，单库化后指向的目录**早就不存在**。
         #   照着拼只会在后面白等录屏 timeout、并给 unpin_record 一个假路径。
         #   目录不在就不拼（_video_dir=None），并把这件事写进返回，让人看得见。
@@ -1309,7 +1332,13 @@ def main() -> None:
             if _rc and _rc.get("prev_status") in ("FAIL", "BLOCKED"):
                 _cur_ver = str(_session_row.get("app_version") or "")
                 _prev_ver = str(_rc.get("prev_version") or "")
-                _vtag = "版本未变" if (_cur_ver and _cur_ver == _prev_ver) else "版本已变/未知"
+                # ★ review BUG-1：原写法两边都空也判"版本已变/未知"，把
+                #   "没测"混进"变了"。分三档：两边都有且相等=未变；一边空=未知；
+                #   两边都有且不等=已变（最可疑）。
+                if _cur_ver and _prev_ver:
+                    _vtag = "版本未变" if _cur_ver == _prev_ver else "版本已变"
+                else:
+                    _vtag = "版本未知"
                 _rev_from = f"{_rc['prev_status']}(#{_rc['prev_id']})·{_vtag}"
                 summary = (summary + "\n\n【反转说明】本次结论由 %s 翻转为 PASS；"
                            "每条翻转预期的自检理由见对应 finding note 的【翻转自检】标记。"
@@ -1334,6 +1363,12 @@ def main() -> None:
         crash_n = _crash_n  # PASS 闸门处已算过，直接复用
         stats = db.finding_stats(sid)
         self_check = []
+        # ★ review BUG-7：版本锚点缺失要让 Agent 和 WebUI 都看得见，不能只
+        #   在 start 的 notes 里默默记一笔。
+        if not (_session_row.get("app_version") or "") and _session_row.get("package"):
+            self_check.append(
+                "⚠️ 本轮 app_version 为空（start 时读版本失败且 finish 补读也没成功）"
+                "—— 翻转对比时版本变化无法判定，只会标「版本未知」")
         if _items and _pend:
             self_check.append(
                 "ℹ️ 还有 %d 条预期没勾（%s）—— 判 PASS 时会被拦下"
