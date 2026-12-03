@@ -359,8 +359,12 @@ button:disabled { opacity: .5; cursor: default; }
 }
 .lt-head, .lt-row {
   display: grid; align-items: center; gap: 12px;
-  grid-template-columns: 56px minmax(180px, 2.2fr) minmax(120px, 1.1fr)
-                         110px 80px 165px 150px;
+  /* 列宽按内容实宽分配：# 44 / 模块 110 / 最近结论 96 / 跑过 62 /
+     最近运行 150 / 操作 76 全部定死，剩余宽度全给标题列（1fr）。
+     旧版 56px+2.2fr/1.1fr+110+80+165+150：窄屏下固定列吃掉大半宽度、
+     标题被截断；「操作」里删除按钮实宽仅 ~52px，150px 全是空白。 */
+  grid-template-columns: 44px minmax(200px, 1fr) 110px
+                         96px 62px 150px 76px;
   padding: 10px 16px;
 }
 .lt-head {
