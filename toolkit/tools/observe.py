@@ -8,7 +8,8 @@ from __future__ import annotations
 import argparse
 
 from common import (add_common_args, apply_stdin_args, backfill_package, capture, connect, emit,
-                    evidence_paths, fail, guard_terminated, log_auto, next_targets, labeled_nodes,
+                    evidence_paths, fail, guard_terminated, log_auto, log_crash_event, next_targets,
+                    labeled_nodes,
                     npm_identity, screen_view, filtered_sig,
                     rel, summarize_xml, texts_payload)
 import time
@@ -98,11 +99,7 @@ def main() -> None:
     duration_ms = round((time.perf_counter() - t0) * 1000)
     info["duration_scope"] = "core operation through capture/signature/crash check; excludes connection, event write and response"
     log_auto("observe", "observe", detail, info, rel(png), duration_ms, started_at)
-    if crash and crash.get("new"):
-        # 把 crash 标记载入事件流，使 finish 的 crash_events 计数正确
-        log_auto("crash", "observe crash",
-                 f"⚠️{v['message']}",
-                 info, crash.get("log_path"))
+    log_crash_event(crash, v, info, "observe")
 
     backfill_package(info.get("package"))
     # 一屏四件一起取：nodes / 不可点文字 / 可点清单 / 签名，**共用过滤回退**。

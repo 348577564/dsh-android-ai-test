@@ -1228,6 +1228,23 @@ def _note_orphan_evidence(d: Path) -> None:
         pass
 
 
+def log_crash_event(crash: dict | None, verdict: dict | None, info: dict,
+                    caller: str) -> None:
+    """崩溃落库的**唯一入口**：act / observe（以及将来任何做崩溃检测的工具）共用。
+
+    ⚠️ 2026-12-03 真实事故：原先只有 observe.py 在自己文件里写 `kind='crash'`，
+    act.py 没有对应一段 —— 于是「点卸载时崩的」（#389 两次 system_server）只躺
+    在 act 事件的 data_json 里。`count_crash_events()` 按 data_json 匹配所以判定
+    没受影响，但**按 kind='crash' 出的崩溃台账整批漏掉**。
+    复制粘贴两段代码正是这次不对称的成因，故抽成一处，谁抓到崩溃都调这里。
+    """
+    if not (crash and crash.get("new")):
+        return
+    message = (verdict or {}).get("message") or "检测到崩溃/ANR"
+    log_auto("crash", f"{caller} crash", f"⚠️{message}",
+             info, crash.get("log_path"))
+
+
 def log_auto(kind: str, tool: str, detail: str, data: dict | None = None,
              evidence: str | None = None, duration_ms: int | None = None,
              started_at: str | None = None) -> int | None:

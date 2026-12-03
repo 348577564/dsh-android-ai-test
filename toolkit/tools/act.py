@@ -36,7 +36,7 @@ from runtime import timed_call
 from common import (add_common_args, add_common_args_all_subcommands, apply_stdin_args, capture,
                     next_targets, labeled_nodes, npm_identity, screen_view, filtered_sig,
                     connect, emit, evidence_paths, fail, guard_terminated,
-                    log_auto, rel, summarize_xml, texts_payload)
+                    log_auto, log_crash_event, rel, summarize_xml, texts_payload)
 import checkpoint
 from multi_stage_swipe import parse_swipe, check_bounds, run_swipe
 from toast import read_device_time, read_toast
@@ -673,6 +673,7 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
     # 会话记录沿用本地日期字符串，在写入时将电脑毫秒时间转换回原格式。
     log_auto("act", f"act {args.action}", detail, info, rel(png), duration_ms,
              datetime.fromtimestamp(start_time_pc / 1000).isoformat(timespec="milliseconds"))
+    log_crash_event(crash, v, info, "act")
 
     _texts = _view["texts"]
     nodes = _view["nodes"]

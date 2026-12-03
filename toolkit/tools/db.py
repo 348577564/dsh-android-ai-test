@@ -1150,8 +1150,24 @@ class SessionDB:
             return {}
 
     def count_crash_events(self, session_id: int) -> int:
+        """本会话的崩溃/ANR 次数 —— **唯一口径：数 `kind='crash'` 事件**。
+
+        ⚠️ 旧实现按 `data_json LIKE '%crash_detected%'` 数。2026-12-03 修了
+        「act 抓到的崩溃不落 kind='crash'」之后（见 `common.log_crash_event`），
+        一次崩溃会同时有 act 事件和 crash 事件，旧口径**会数成双份**。
+        故改为只数 kind='crash'，并加兼容层：改版前的老会话没有 crash 事件
+        （崩溃只躺在 act/observe 的 data_json 里），退回到 data_json 匹配，
+        免得历史会话的崩溃在台账里凭空消失、finish 闸门也失效。
+        """
         try:
-            return self._conn().execute(
+            conn = self._conn()
+            n = conn.execute(
+                "SELECT COUNT(*) FROM events WHERE session_id=? AND kind='crash'",
+                (session_id,)).fetchone()[0]
+            if n:
+                return n
+            # 兼容层：改版前的老会话（无 kind='crash' 事件）按 data_json 兜底
+            return conn.execute(
                 "SELECT COUNT(*) FROM events WHERE session_id=?"
                 " AND data_json LIKE '%crash_detected%'",
                 (session_id,)).fetchone()[0]
