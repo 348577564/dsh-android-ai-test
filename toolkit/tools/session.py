@@ -1057,6 +1057,9 @@ def main() -> None:
                     "prev_run": _rc["prev_id"],
                     "prev_verdict": _rc["prev_status"],
                     "prev_version": _rc["prev_version"],
+                    # ★ 复审缺口1：title 兜底命中的基准可信度有信号了 ——
+                    #   用例改名后 title 匹配会失配，Agent/WebUI 据此提示
+                    "matched_by": _rc.get("matched_by"),
                     "prev_failures": _fails,
                     "rule": ("本次若把上次 FAIL 的预期判 PASS，check 会要求 --reversal-why 自检，"
                              "理由永久写进 finding note"),
@@ -1270,18 +1273,28 @@ def main() -> None:
         #   而 observe 的 backfill_package 会把前台包回填进 sessions.package。
         #   这里补读一次：版本锚点是翻转自检的客观依据，不能因为入口参数
         #   省略就整条失效。
+        _ver_err = ""
         if not _session_row.get("app_version") and _session_row.get("package"):
+            # ★ 复审缺口2/3：补读失败要留痕（否则线上"版本未知"无从排查），
+            #   连接要释放（finish 后还有 observe 等调用，别多占 adb）。
             try:
                 import common as _common_mod
                 _d = _common_mod.try_connect()
-                _txt = (_d.shell(f"dumpsys package {_session_row['package']}").output or "")
-                import re as _re
-                _m = _re.search(r"versionName=([^\s]+)", _txt)
-                if _m:
-                    db.set_app_version(sid, _m.group(1))
-                    _session_row["app_version"] = _m.group(1)
-            except Exception:
-                pass  # 设备不在/包不存在等，维持"版本已变/未知"的保守判定
+                try:
+                    _txt = (_d.shell(f"dumpsys package {_session_row['package']}").output or "")
+                    import re as _re
+                    _m = _re.search(r"versionName=([^\s]+)", _txt)
+                    if _m:
+                        db.set_app_version(sid, _m.group(1))
+                        _session_row["app_version"] = _m.group(1)
+                finally:
+                    try:
+                        if hasattr(_d, "disconnect"):
+                            _d.disconnect()
+                    except Exception:
+                        pass
+            except Exception as _e:  # noqa: BLE001
+                _ver_err = str(_e)  # 设备不在/超时/包不存在 —— 原因进 self_check
         # ★ N-11：旧会话的 run_id 是 hex12，单库化后指向的目录**早就不存在**。
         #   照着拼只会在后面白等录屏 timeout、并给 unpin_record 一个假路径。
         #   目录不在就不拼（_video_dir=None），并把这件事写进返回，让人看得见。
@@ -1367,7 +1380,8 @@ def main() -> None:
         #   在 start 的 notes 里默默记一笔。
         if not (_session_row.get("app_version") or "") and _session_row.get("package"):
             self_check.append(
-                "⚠️ 本轮 app_version 为空（start 时读版本失败且 finish 补读也没成功）"
+                f"⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功"
+                f"{'：' + _ver_err if _ver_err else '，未尝试'}）"
                 "—— 翻转对比时版本变化无法判定，只会标「版本未知」")
         if _items and _pend:
             self_check.append(
