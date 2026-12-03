@@ -177,7 +177,9 @@ def _():
     import re
     offenders = []
     for path in sorted((ROOT / "tools").glob("*.py")):
-        text = path.read_text(encoding="utf-8", newline="")
+        # Path.read_text(newline=) 需要 Python 3.13+；venv 是 3.12.3 → 用 open
+        with open(path, encoding="utf-8", newline="") as _fh:
+            text = _fh.read()
         for m in re.finditer(r"unpin_record\(([^)]*)\)", text):
             arg = m.group(1).strip()
             if arg not in ("", "None"):

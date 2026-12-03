@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import time
 import os
+import guard
 import runtime
 from datetime import datetime
 from pathlib import Path
@@ -274,6 +275,13 @@ def connect(serial: str | None):
 
     也就是说：**真正把 server 拉起来的是 adbutils，我们只负责给它能干活的环境。**
     """
+    # ★ 设备互斥锁（2026-12-03，#367 并发事故）：一台设备同一时刻只允许一个
+    #   进程操作。锁被占 = 另一个执行者正在设备上 → 响亮拒绝，绝不排队摸黑跟着点。
+    try:
+        guard.acquire_device_lock("connect")
+    except guard.DeviceBusyError as error:
+        fail(str(error), rejected=True)
+
     try:
         with stage("device_import"):
             import uiautomator2 as _u2  # noqa: F401
@@ -299,7 +307,15 @@ def connect(serial: str | None):
 
 
 def try_connect(serial: str | None):
-    """静默版：连不上返回 None（用于可有可无的设备操作，如 start 时清 crash 缓冲区）。"""
+    """静默版：连不上返回 None（用于可有可无的设备操作，如 start 时清 crash 缓冲区）。
+
+    ⚠️ 唯一不静默的情形是**设备锁被占** —— 那是并发事故信号（#367），
+    必须响亮拒绝而不是降级成 None 让调用方以为「设备不在」。
+    """
+    try:
+        guard.acquire_device_lock("try_connect")
+    except guard.DeviceBusyError as error:
+        fail(str(error), rejected=True)
     try:
         import uiautomator2 as _u2
         return _u2.connect(serial) if serial else _u2.connect()
@@ -1977,14 +1993,28 @@ def guard_terminated(tool: str) -> None:
     会和结论对不上，而且全程没有任何报错。
 
     放行方式：session.py resume --id <N> --note "<为什么还能继续>"
-    （人工确认是偶发、或已恢复前置后才用）。未开会话时不拦。
+    （人工确认是偶发、或已恢复前置后才用）。
+
+    **未开会话同样拒绝**（2026-12-03 fail-closed）：所有碰设备的工具
+    都必须在会话生命周期内使用；免会话的只有 android_env / doctor 这类只读探测。
     """
     try:
         runtime.execution("not_executed")
         from db import current_session, get_db
         sid = current_session()
         if not sid:
-            return
+            # ★ fail-closed（2026-12-03 用户裁决「只要操作设备的一律拒绝」）。
+            #   旧行为是无会话静默放行 —— #367 事故的温床：证据落进
+            #   evidence/_orphan，事件流和 summary 脱节，全程零报错。
+            emit(False, {
+                "rejected": True,
+                "error": f"无活跃会话：拒绝执行 {tool}（设备操作 fail-closed）",
+                "hint": ("先开会话：session.py start --case <编号>。"
+                         "刚 finish 过就不要再碰设备 —— 证据会落 _orphan，"
+                         "finish 的孤儿闸门会拦。只探环境用 android_env"
+                         "（不碰 UI、免会话）。"),
+            })
+            sys.exit(3)
         if recording_issues(STORAGE_DIR, sid):
             fail(f"Session {sid} has incomplete recording. Resolve it and finish ERROR/BLOCKED; do not replay actions.", rejected=True)
         dbase = get_db()

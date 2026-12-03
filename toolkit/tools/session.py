@@ -22,7 +22,8 @@ from common import (case_expectations, emit, find_case_file_by_ref,
                     steps_hint)
 import sqlite3
 from db import (  # noqa: I001
-    INTERIM, STATUSES, SessionDB, clear_current, current_session, get_db,
+    DB_FILE, INTERIM, STATUSES, SessionDB, clear_current, current_session,
+    get_db,
     run_dir_missing, run_dir_path, set_current,
 )
 from runtime import (
@@ -235,6 +236,65 @@ def _resolve_expect_id(db, session_id: int, expect_text: str,
     if not hit:
         return None, None
     return hit["id"], hit["label"]
+
+
+def _orphan_in_window(session_row) -> list:
+    """会话窗（started_at 起）内 evidence/_orphan 新增的孤儿文件列表。
+
+    ★ 为什么用 mtime 对时间窗：孤儿目录按 tag 命名（nosession/caseNN），
+      本身不带会话 id，时间窗是唯一能关联的信号。窗算不出来（started_at
+      缺失/格式坏）时**不拦** —— 闸门宁可漏报不可误伤所有 finish。
+    """
+    base = STORAGE_DIR / "evidence" / "_orphan"
+    if not base.is_dir():
+        return []
+    try:
+        from datetime import datetime as _dt
+        # 毫秒精度（[(...)[:19] 截到秒会在同一秒内 finish→start 时误算窗）
+        started = _dt.fromisoformat(
+            str(session_row.get("started_at") or "")[:26]).timestamp()
+    except (ValueError, TypeError):
+        return []
+    hits = []
+    for f in base.rglob("*"):
+        try:
+            # ★ 2026-12-03：容差从 -2s 收到 0。started_at 精度已提到毫秒，
+            #   「上一会话同一秒内 finish、新会话紧接着 start」不会再被误算进新窗。
+            if f.is_file() and f.stat().st_mtime >= started:
+                hits.append(f)
+        except OSError:
+            continue
+    return sorted(hits, key=lambda x: str(x))
+
+
+# 崩溃关键词闸门用（2026-12-03）。先剥否定式/零计数，再搜肯定式：
+#   "无崩溃" / "未发生CRASH" / "crash_events=0" / "0 个崩溃" → 不算命中。
+# ★ 2026-12-03 review 修正：原来否定窗口放到 12 字、且「未/没」单字也算否定，
+#   实测把 4 句**真在报崩溃**的话吃成「否定式」：
+#     "过程中未做任何操作，联想设置进程崩溃，结论 FAIL"
+#     "已验证无问题，崩溃与被测无关" / "未处理，导致ANR" ...
+#   → 否定只认**紧邻**崩溃词的完整短语（窗口 ≤6 字），「未」必须组成
+#   「未发生/未见/未出现/未检测到/未捕获」才算否定。
+_CRASH_NEG_RE = re.compile(
+    r"(?:无|没有|未(?:发生|见|出现|检测到|捕获|曾)|不存在|不再)[^\n。；;，,]{0,6}?"
+    r"(?:崩溃|闪退|crash|anr|fatal)", re.IGNORECASE)
+_CRASH_ZERO_RE = re.compile(
+    r"crash[_ ]?events?\s*[=:：为]*\s*0"
+    r"|(?:no|zero|0)\s*(?:crashes|crash|anrs?)\b"
+    r"|0\s*(?:个|条|次)\s*(?:崩溃|crash|anr)",
+    re.IGNORECASE)
+_CRASH_POS_RE = re.compile(r"崩溃|闪退|crash|anr|fatal\s+exception", re.IGNORECASE)
+
+
+def _summary_crash_hit(summary: str):
+    """summary 剥离否定式后仍含崩溃词 → 返回命中摘录；否则 None。"""
+    s = _CRASH_NEG_RE.sub("", summary or "")
+    s = _CRASH_ZERO_RE.sub("", s)
+    m = _CRASH_POS_RE.search(s)
+    if not m:
+        return None
+    a = max(0, m.start() - 24)
+    return (summary or "")[a:m.end() + 24].replace("\n", " ")
 
 
 def _checklist(db, session_id: int) -> list[dict]:
@@ -652,8 +712,6 @@ def main() -> None:
                         "传文件名末尾的编号（如 176）；该编号在本应用内重号时"
                         "传 模块_编号（如 图库导入入口_168）。不要传文件名或路径")
     s.add_argument("--device", default=None)
-    s.add_argument("--force", action="store_true",
-                   help="即使已有运行中的会话也强行新建（默认拒绝，防孤儿会话）")
     s.add_argument("--diag", action="store_true",
                    help="标记为验证/调试会话：不进「测试记录」库、不计入仪表盘成功率。"
                         "用于工具自检、探针验证等非正式测试的跑动")
@@ -740,6 +798,12 @@ def main() -> None:
                    help="（兼容用，收下忽略）设备 serial；finish 不连设备")
     s.add_argument("--id", type=int, default=None,
                    help="收尾指定会话（不给就收尾当前会话）")
+    s.add_argument("--ack-orphan", action="store_true", dest="ack_orphan",
+                   help="已知悉会话窗内存在孤儿证据（evidence/_orphan 新增），确认结论仍可信。"
+                        "ack 会作为事件落库，可审计")
+    s.add_argument("--ack-crash", action="store_true", dest="ack_crash",
+                   help="summary 里的崩溃字样属误报（库里 0 个 crash 事件时判 PASS 才需要）。"
+                        "ack 会作为事件落库，可审计")
 
     s = sub.add_parser("resume", help="崩溃终止后人工确认继续（清除终态）")
     s.add_argument("--id", type=int, required=True)
@@ -757,6 +821,9 @@ def main() -> None:
 
     sub.add_parser("list")
     sub.add_parser("current")
+    sub.add_parser("doctor",
+                   help="派发前对账：running 会话/指针/设备锁/近期孤儿/拒绝流水 → "
+                        "verdict + exit code（0=可派发，1=有告警，2=有硬拦截）")
     # abandon 以前只解绑指针，**不动 sessions.status** —— 于是被放弃的会话
     # 永远停在 'running'：列表里看着还在跑、仪表盘 running_n 一直不归零
     # （2026-11-09 本机踩过：自测误开的 #51 就是这么变成僵尸的）。
@@ -818,44 +885,44 @@ def main() -> None:
         #
         #    处置：发现还有 running 会话就停下，并给两条明确出路 ——
         #    不要静默新建，也不要硬拦（AI 可能确实需要重开）。
-        if not args.force:
-            _cur = current_session()
-            if _cur:
+        _cur = current_session()
+        if _cur:
+            try:
+                _s = db.get_session(_cur)
+            except Exception:  # noqa: BLE001
+                _s = None
+            if _s and str(_s.get("status")) == "running":
+                _nev = len(_s.get("events") or [])
+                _age = str(_s.get("started_at") or "")[:19]
+                _last = (_s.get("events") or [{}])[-1].get("created_at") or _age
+                _idle = ""
                 try:
-                    _s = db.get_session(_cur)
-                except Exception:  # noqa: BLE001
-                    _s = None
-                if _s and str(_s.get("status")) == "running":
-                    _nev = len(_s.get("events") or [])
-                    _age = str(_s.get("started_at") or "")[:19]
-                    _last = (_s.get("events") or [{}])[-1].get("created_at") or _age
-                    _idle = ""
-                    try:
-                        from datetime import datetime as _dt
-                        _m = (_dt.now() - _dt.fromisoformat(str(_last)[:19])).total_seconds() / 60
-                        if _m >= 10:
-                            _idle = f"\n  最后活动 {str(_last)[:19]}（已有 {_m:.0f} 分钟没有新事件）"
-                    except (ValueError, TypeError):
-                        pass
-                    raise SystemExit(
-                        f"已有运行中的会话 #{_cur}「{_s.get('title') or ''}」\n"
-                        f"  开始 {_age}    已记 {_nev} 个事件{_idle}\n"
-                        f"\n"
-                        f"  继续跑 → 直接用现有会话，不要再 start\n"
-                        f"\n"
-                        f"  这条其实已经没人管了（子 Agent 被停止 / 进程被杀会这样）：\n"
-                        f"    session.py reap --dry-run\n"
-                        f"        （列出所有 running 但长时间无新事件的会话，不动库）\n"
-                        f"    session.py reap\n"
-                        f"        （按 ERROR 收尾回收，阈值默认 60 分钟；不算用例结论）\n"
-                        f"\n"
-                        f"  确实要重来（title 写错等），挑一条收尾再 start：\n"
-                        f"    session.py abandon --id {_cur} --reason \"重开\"\n"
-                        f"        （作废：进 ERROR 桶，不算用例结论 —— 跑错了用这条）\n"
-                        f"    session.py finish --status BLOCKED --summary \"重开\"\n"
-                        f"        （算一条「没机会验证」的结论 —— 用例真跑不动用这条）\n"
-                        f"\n"
-                        f"  （确定不要这条检查时加 --force）")
+                    from datetime import datetime as _dt
+                    _m = (_dt.now() - _dt.fromisoformat(str(_last)[:19])).total_seconds() / 60
+                    if _m >= 10:
+                        _idle = f"\n  最后活动 {str(_last)[:19]}（已有 {_m:.0f} 分钟没有新事件）"
+                except (ValueError, TypeError):
+                    pass
+                raise SystemExit(
+                    f"已有运行中的会话 #{_cur}「{_s.get('title') or ''}」\n"
+                    f"  开始 {_age}    已记 {_nev} 个事件{_idle}\n"
+                    f"\n"
+                    f"  继续跑 → 直接用现有会话，不要再 start\n"
+                    f"\n"
+                    f"  这条其实已经没人管了（子 Agent 被停止 / 进程被杀会这样）：\n"
+                    f"    session.py reap --dry-run\n"
+                    f"        （列出所有 running 但长时间无新事件的会话，不动库）\n"
+                    f"    session.py reap\n"
+                    f"        （按 ERROR 收尾回收，阈值默认 60 分钟；不算用例结论）\n"
+                    f"\n"
+                    f"  确实要重来（title 写错等），挑一条收尾再 start：\n"
+                    f"    session.py abandon --id {_cur} --reason \"重开\"\n"
+                    f"        （作废：进 ERROR 桶，不算用例结论 —— 跑错了用这条）\n"
+                    f"    session.py finish --status BLOCKED --summary \"重开\"\n"
+                    f"        （算一条「没机会验证」的结论 —— 用例真跑不动用这条）\n"
+                    f"\n"
+                    f"  （2026-12-03 用户裁决：不提供 --force 绕过；"
+                    f"清理残留的唯一正路 = reap / abandon / finish --id）")
 
         # ── 定位这条用例是哪份 md 文件 ──────────────────────────────
         #
@@ -881,6 +948,12 @@ def main() -> None:
             raise SystemExit("需要 --case <编号>"
                              "（编号在本应用内重复时写 模块_编号）"
                              "或 --title/--input（新用例，中文长文本用 @文件）")
+
+        # ★ 设备互斥锁（2026-12-03，#367 事故）：start 会做一串设备操作
+        #   （logcat setup / 常亮 / 输入法 / 冷启动复位）。锁被占 = 另一个执行者
+        #   正在设备上 → 在**建会话、建目录之前**就中止，被拒的 start 不留任何残留。
+        import guard
+        guard.acquire_device_lock("session.start")
 
         # 只有通过重复会话检查和参数校验后才创建并 pin 新运行目录。
         # 否则一次被拒绝的 start 会把仍在运行会话的记录指针切走。
@@ -1311,6 +1384,33 @@ def main() -> None:
                 "本会话检测到 %d 个崩溃/ANR 事件 —— 无论崩的包与被测是否相关，"
                 "本次都不能判 PASS。结论请改 FAIL，并在 summary 写明崩溃包、"
                 "类型（CRASH/ANR）与 crash.log 证据路径。" % _crash_n)
+        # ★ 孤儿证据闸门（2026-12-03，#367 事故）：会话窗内 evidence/_orphan
+        #   有新增 = 有设备动作没落进任何会话（指针被并发抢走 / 忘 start /
+        #   finish 后又操作了设备）。这种会话的事件流大概率 ≠ 实际执行过程，
+        #   结论不可信 —— 必须人工确认，不靠自觉。
+        _orph = _orphan_in_window(_session_row)
+        if _orph and not args.ack_orphan:
+            raise SystemExit(
+                "会话窗内检测到 %d 个孤儿证据文件（evidence/_orphan 下，如 %s）：\n"
+                "  孤儿 = 没落进任何会话的设备动作，本会话事件流可能不完整\n"
+                "  （#367 事故根因：并发执行者抢走了 run 指针）。\n"
+                "  先弄清这些文件哪来的（session.py doctor 看全貌）；\n"
+                "  确认结论仍可信，再加 --ack-orphan 重收（ack 会落库，可审计）。"
+                % (len(_orph), "、".join(str(x) for x in _orph[:3])))
+        # ★ 崩溃关键词闸门（#367：崩溃发生在无会话空窗 → 监视器不在场 → 零 crash
+        #   事件，执行者自裁「崩的不是被测包」放行）。PASS + summary 自己提到
+        #   崩溃 + 库里无 crash 事件 → 要么漏抓（结论应 FAIL），要么措辞误报
+        #   （加 --ack-crash 放行，ack 落库）。否定式（无/未/没有崩溃、
+        #   crash_events=0）已剥离，不会误伤。
+        _crash_hit = _summary_crash_hit(summary) if not _crash_n else None
+        if args.status == "PASS" and not _crash_n:
+            _hit = _crash_hit
+            if _hit and not args.ack_crash:
+                raise SystemExit(
+                    "summary 提到崩溃（…%s…）但库里 0 个崩溃事件，却要判 PASS。\n"
+                    "  崩溃一律 FAIL 是铁律（用户裁决 2026-12-02）。两种可能：\n"
+                    "  ① 真崩了但没被抓到（监视器当时不在场）→ 结论改 FAIL；\n"
+                    "  ② 措辞误报 → 加 --ack-crash 重收（ack 会落库，可审计）。" % _hit)
         # ★ checklist 对账：判 PASS 时清单必须全勾完。
         #   漏勾的预期 = "这条根本没验证" —— 按四态语义那是 BLOCKED，不是 PASS。
         #   放在 finish_session 之前拦：那一步已经会因「PASS 却含非 PASS finding」
@@ -1359,6 +1459,19 @@ def main() -> None:
         # reversal_from 与结论同事务落库（review Minor-2），不再单独写
         ok = db.finish_session(sid, args.status, summary, args.package,
                                reversal_from=_rev_from)
+        # ★ ack 落库（2026-12-03 review O3）：ack 是「人看到告警仍坚持收尾」的
+        #   审计记录 —— 落在结论之后，被前面任何闸门拒掉的 finish 不会留下
+        #   半截 ack。且 ack 与"被确认的对象"必须同源：带了 --ack-orphan 但
+        #   其实没有孤儿（空操作）就不写 ack；路径存**相对路径**（与其它证据
+        #   字段口径一致，换机器/换盘符仍可复核）。
+        _ack_orphan = bool(args.ack_orphan and _orph)
+        _ack_crash = bool(args.ack_crash and _crash_hit)
+        if _ack_orphan or _ack_crash:
+            from common import rel as _rel
+            db.log_event(sid, "ack", "finish", "finish 闸门人工确认",
+                         {"ack_orphan": _ack_orphan,
+                          "ack_crash": _ack_crash,
+                          "orphan_files": [_rel(x) for x in (_orph or [])][:20]})
         # ★ 录屏收尾必须在结论落库**之后**：停止要等 scrcpy 把 MP4 尾写好，
         #   正常一两秒，scrcpy 卡住时要等到 timeout。放在前面，
         #   这份等待就白压在最关键的"把结论存下来"上 —— 关窗、超时、崩溃，
@@ -1630,6 +1743,125 @@ def main() -> None:
                                        f"第二次出现会自动改点「允许」（两阶段固定规则）；"
                                        f"分支测完请 perm-intent --clear")},
                              ensure_ascii=False))
+    elif args.cmd == "doctor":
+        # ★ 派发前对账（2026-12-03，#367 事故）。事故里三层「自觉」（主 Agent
+        #   派发纪律 / 执行者见异常停手 / 验收复核）全被穿透 —— 结论：对账必须
+        #   代码化。主 Agent 每批派发前跑一次，rc=0 才派；rc=2 先按 blocking
+        #   里的指引清理（reap/abandon），rc=1 看告警自行判断。
+        import guard
+        import sqlite3 as _sqlite3
+        from datetime import datetime as _dt
+        blocking, warnings, infos = [], [], []
+        # ★ 2026-12-03 review（O8）：doctor 声称"只读探测"，就不能走 SessionDB
+        #   （首次 _conn() 会 PRAGMA WAL + 补列迁移 + commit，等于写库；活跃会话
+        #   正在写库时还可能撞 BEGIN IMMEDIATE 抢锁）。改用 sqlite3 只读 URI。
+        if DB_FILE.is_file():
+            conn = _sqlite3.connect(
+                "file:%s?mode=ro" % str(DB_FILE).replace("\\", "/"),
+                uri=True, timeout=10)
+        else:
+            # 空库（全新环境）：只读 URI 打不开不存在的文件；建个内存库
+            # 读不到任何会话，等同于"无 running 会话"。
+            conn = _sqlite3.connect(":memory:")
+            conn.execute("CREATE TABLE sessions(id INTEGER, title TEXT, "
+                         "started_at TEXT, kind TEXT, status TEXT)")
+            conn.execute("CREATE TABLE events(session_id INTEGER, created_at TEXT)")
+        conn.row_factory = _sqlite3.Row
+        now = _dt.now()
+        rows = conn.execute(
+            "SELECT id, title, started_at, kind FROM sessions "
+            "WHERE status='running' ORDER BY id").fetchall()
+        for r in rows:
+            last = conn.execute(
+                "SELECT MAX(created_at) AS c FROM events WHERE session_id=?",
+                (r["id"],)).fetchone()
+            last_c = (last["c"] if last else None) or r["started_at"]
+            age = ""
+            try:
+                mins = (now - _dt.fromisoformat(str(last_c)[:19])).total_seconds() / 60
+                age = (f"，已 {mins:.0f} 分钟无新事件"
+                       + ("（疑似残留，reap 可回收）" if mins >= 20 else ""))
+            except (ValueError, TypeError):
+                pass
+            blocking.append(
+                f"running 会话 #{r['id']}「{r['title']}」（kind={r['kind']}，"
+                f"始于 {str(r['started_at'])[:19]}{age}）"
+                f" → 在跑就等它结束；残留就 session.py reap 或 abandon --id {r['id']}")
+        if not rows:
+            infos.append("无 running 会话")
+        _cur = current_session()
+        if _cur:
+            try:
+                _st = (db.get_session(_cur) or {}).get("status")
+            except Exception:  # noqa: BLE001
+                _st = None
+            if _st != "running":
+                warnings.append(
+                    f"current 指针指向 #{_cur}（status={_st}）而非 running —— "
+                    "设备工具会拒绝执行；start 会覆盖它，通常无害")
+        # ★ 2026-12-03 review（O4）：不能拿 probe 的"拿到锁"当"可派发"的结论 ——
+        #   执行者的两个工具调用之间（AI 决策 1~15 秒）锁本来就是空的，probe 会
+        #   假阴性说"空闲"。改判据：**近期有持有记录 + 那个 pid 还活着**才算有人。
+        #   probe 只用来补一条"此刻确实被占"的硬证据。
+        h = guard.read_holder() or {}
+        _h_pid = h.get("pid")
+        _h_alive = False
+        if isinstance(_h_pid, int) and _h_pid > 0:
+            try:
+                os.kill(_h_pid, 0)
+                _h_alive = True
+            except (OSError, PermissionError):
+                _h_alive = False
+        _h_fresh = False
+        try:
+            _h_ts = _dt.fromisoformat(str(h.get("ts") or "")[:26]).timestamp()
+            _h_fresh = (now.timestamp() - _h_ts) <= 1800
+        except (ValueError, TypeError):
+            pass
+        probe = guard.probe_lock()
+        if probe["state"] == "held":
+            blocking.append(
+                f"设备锁此刻被另一进程持有（tool={h.get('tool')} session={h.get('session')} "
+                f"pid={_h_pid}）→ 疑似另一执行者正在操作设备，不要再派第二个执行者")
+        elif _h_alive and _h_fresh:
+            # 锁此刻空着，但持有者进程还活着且是近 30 分钟内的 —— 它在两次工具
+            # 调用之间，不能当成"没人用"。
+            blocking.append(
+                f"设备锁虽空闲，但持有者进程 pid={_h_pid}（tool={h.get('tool')} "
+                f"session={h.get('session')}）仍存活且 {str(h.get('ts'))[:19]} 起持过锁"
+                " → 大概率是另一个执行者在两次工具调用之间，不要并行派发")
+        else:
+            _h_note = ""
+            if h and not _h_alive:
+                _h_note = (f"（device.lock.info 里的 pid={_h_pid} tool={h.get('tool')} "
+                           "已退出 → 过期记录，可忽略）")
+            infos.append("设备锁空闲，无活跃持有者" + _h_note)
+        _orph_base = STORAGE_DIR / "evidence" / "_orphan"
+        _orph_recent = []
+        if _orph_base.is_dir():
+            for f in _orph_base.rglob("*"):
+                try:
+                    if f.is_file() and (now.timestamp() - f.stat().st_mtime) <= 1800:
+                        _orph_recent.append(f)
+                except OSError:
+                    continue
+        if _orph_recent:
+            blocking.append(
+                f"近 30 分钟 evidence/_orphan 新增 {len(_orph_recent)} 个孤儿证据文件"
+                f"（如 {_orph_recent[0]}）→ 有设备动作没落进会话"
+                "（并发/忘 start/指针丢失），先查明再派")
+        else:
+            infos.append("近 30 分钟无孤儿证据新增")
+        rej = guard.recent_rejections(30)
+        if rej:
+            warnings.append(
+                f"近 30 分钟有 {len(rej)} 次设备操作被守卫拒绝，最近：{rej[-1]}")
+        verdict = ("⛔ 不可派发" if blocking
+                   else ("⚠️ 可派发，但先看告警" if warnings else "✅ 可派发"))
+        print(json.dumps({"verdict": verdict, "blocking": blocking,
+                          "warnings": warnings, "info": infos},
+                         ensure_ascii=False, indent=2))
+        raise SystemExit(2 if blocking else (1 if warnings else 0))
     elif args.cmd == "list":
         print(json.dumps(db.list_sessions(20), ensure_ascii=False, indent=2))
     elif args.cmd == "current":

@@ -161,7 +161,9 @@ def _():
     shells = []
     total = 0
     for md in sorted(case_dir.glob("*.md")):
-        text = md.read_text(encoding="utf-8", newline="")
+        # Path.read_text(newline=) 需要 Python 3.13+；venv 是 3.12.3 → 用 open
+        with open(md, encoding="utf-8", newline="") as _fh:
+            text = _fh.read()
         for e in common.case_expectations(text):
             total += 1
             body = e["text"].strip()

@@ -179,6 +179,12 @@ def main() -> None:
 
     result: dict = {"package": args.package, "ok": True}
     if grant or revoke:
+        # ★ 授/撤权限是对设备的写操作，一律 fail-closed（2026-12-03 用户裁决）：
+        #   要求活跃会话 + 设备互斥锁。纯查询（下面的 runtime_permissions）不拦 ——
+        #   那是主 Agent 派发前查权限的合法路径，只读不碰 UI。
+        import guard
+        guard.require_active_session("perm")
+        guard.acquire_device_lock("perm")
         result.update(apply(args.serial, args.package, grant, revoke))
 
     snap = runtime_permissions(args.serial, args.package)

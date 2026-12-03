@@ -3,7 +3,7 @@
 分级规则（用户裁决 2026-12-02：崩溃/ANR 无论哪个包，结论一律 FAIL）：
   target   被测包崩溃/ANR            → 立即终止会话，用例判 FAIL（AI 记 FAIL + finish）
   related  关联包（会话声明的 + 权限框）崩溃/ANR → 同样立即终止，判 FAIL
-  other    无关包崩溃                → 不打断执行（可继续验完剩余预期），但最终结论必须是 FAIL（finish 硬拒 PASS）
+  other    其它进程崩溃              → 不打断执行（可继续验完剩余预期），但最终结论必须是 FAIL（finish 硬拒 PASS）
 
 每条崩溃自动抓"崩溃时刻前 20s"的 main+system+crash 日志落盘为证据。
 会话 start 时执行 logcat -G 5M 扩缓冲防冲 + 清 crash 缓冲区归因。
@@ -38,6 +38,8 @@ except Exception:  # noqa: BLE001  common 不可用时不要因此崩掉
 # 大概率解析为 process=None → 归 other，由 AI 人工判读——未覆盖，勿当已支持。
 _MARK = re.compile(r"FATAL EXCEPTION|ANR in|\*\*\* FATAL")
 _PROC = re.compile(r"Process:\s*([^\s,;]+)")
+# "Process: pkg, PID: n" 里的 PID —— 与标记行前缀 PID 比对，防归错包
+_PROC_PID = re.compile(r"Process:\s*[^\s,;]+,\s*PID:\s*(\d+)")
 _TS = re.compile(r"(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+)")
 # logcat 标准前缀：时间之后第一个数字段是 PID
 _PID = re.compile(r"^\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+\s+(\d+)\s", re.M)
@@ -63,23 +65,66 @@ def parse_entries(raw: str) -> list[dict]:
         block = raw[line_start:end]
         first = block.splitlines()[0] if block.splitlines() else ""
         ts = _TS.search(first)
-        proc = _PROC.search(block)
-        process = proc.group(1) if proc else None
+        # ★ 先认块头（2026-12-03 实测事故，两层 bug 叠加）：
+        #   ① system_server 崩溃块格式不同：
+        #        *** FATAL EXCEPTION IN SYSTEM PROCESS: TaskSnapshotPersister
+        #      没有 "Process: xxx, PID: n" 行。
+        #   ② 当 crash.log 里**只有这一个标记**时，块会一直延伸到文件末尾（2501 行，
+        #      含整个事后上下文），里面混着别的进程的 "Process:" 行 —— 旧逻辑直接
+        #      _PROC.search(block) 抓到了第一个，把 system_server 崩溃**归到了**
+        #      com.zui.freeform.sidebar 头上。归错包比显示 "?" 危险得多。
+        #   所以：块头先判，进程名只从"块头附近"取，不扫整块。
+        #   （同栈已 4 次：12-01 / 12-02 x2 / 12-03，全部伴随「卸载应用」）
+        # ★ 认进程的三条硬规则（2026-12-03 实测：#282/#367 归错包的真因）
+        #   ① system_server 崩溃块头是
+        #        *** FATAL EXCEPTION IN SYSTEM PROCESS: xxx
+        #      没有 "Process: pkg, PID: n" 行 → 直接认 system_server。
+        #   ② 块可能一直延伸到文件末尾（crash.log 里只有一个标记时，实测 2501 行），
+        #      里面混着**事后别的进程**的 "Process:" 行。旧逻辑 _PROC.search(block)
+        #      抓到第一个，把 system_server 崩溃归到了 com.zui.freeform.sidebar。
+        #   ③ 标准 AndroidRuntime 格式里 "Process: pkg, PID: n" 出现在
+        #      "FATAL EXCEPTION:" **之前**那几行（切块回溯到标记行行首，把前几行
+        #      切出去了）→ 只往后找会漏，必须也往前找紧邻的几行。
+        #   选法：把「标记行前缀的 PID」当锚 —— 标记行 logcat 前缀里的写入者 PID
+        #   就是崩溃进程自己；Process 行的 PID 与它相同的那条才作数。
+        _pid_inf = _PID.search(block)          # 标记行的 logcat 前缀 PID
+        crash_pid = _pid_inf.group(1) if _pid_inf else None
+        if "FATAL EXCEPTION IN SYSTEM PROCESS" in block[:400]:
+            process = "system_server"
+        else:
+            # 候选 = 块内前 600 字符 + 标记行之前紧邻的 6 行（标准格式的 Process: 在那）
+            _cands = []
+            for _m in _PROC.finditer(block[:600]):
+                _cands.append((_m.group(1), _m.start(), "after"))
+            _head = raw[:line_start].splitlines()[-6:]
+            for _ln in reversed(_head):         # 越靠近标记行越优先
+                _m = _PROC.search(_ln)
+                if _m:
+                    _cands.append((_m.group(1), 0, "before"))
+            process = None
+            for _name, _pos, _where in _cands:
+                _pm = _PROC_PID.search(
+                    block[_pos:_pos + 120] if _where == "after" else "")
+                _cand_pid = _pm.group(1) if _pm else None
+                if crash_pid and _cand_pid and _cand_pid != crash_pid:
+                    continue                     # PID 对不上 = 事后别的进程
+                process = _name
+                break
+            if process is None and _cands:
+                process = _cands[0][0]           # 兜底：最近的候选
         if not process:
             # ANR 块没有 Process: 行：进程名在 ActivityManager 的 "ANR in <pkg>" 里。
             # 缺了这步，被测 App 的 ANR 会被分级成 other 而被放过（真实事故：复审抓到）。
             anr = re.search(r"ANR in\s+([\w.$]+)", block)
             if anr:
                 process = anr.group(1)
-        # PID 优先取 Process 行里崩溃进程自己的（指纹去重要区分崩溃风暴），
-        # 没有再用 logcat 前缀里的写入者 PID 兜底
-        pid = None
-        pidm = re.search(r"PID:\s*(\d+)", block)
-        if pidm:
-            pid = pidm.group(1)
-        else:
-            pre = _PID.search(first)
-            pid = pre.group(1) if pre else None
+        # PID：**优先用标记行 logcat 前缀里的写入者 PID** —— 那才是崩溃进程自己。
+        # 旧写法先扫整块的 "PID: n"，只有一个标记时会抓到事后别的进程的
+        # （实测 system_server 崩溃被记成 pid 3000 = com.zui.freeform.sidebar）。
+        pid = crash_pid
+        if not pid:
+            pidm = re.search(r"PID:\s*(\d+)", block)
+            pid = pidm.group(1) if pidm else None
         # head 去掉 logcat 前缀，保留 Tag 之后的异常描述
         head = first.split("] ")[-1]
         if ": " in head:
@@ -208,7 +253,7 @@ def detect(d, target: str | None, related: list[str],
 
     scoped = [(classify(e.get("process"), target, related), e) for _, e in fresh]
     # ⚠️ 定级必须取**全部新崩溃中最高危的那条**，不能只看最新一条：
-    # 被测包先崩、随后一个无关包崩时，只看最新会判成 other 而不阻断，
+    # 被测包先崩、随后另一个进程崩时，只看最新会判成 other 而不阻断，
     # 而那条 target 崩溃已被写进指纹文件、**永远不再上报**（真实缺陷）。
     # 危害等级：target > related > other
     # ⚠️ tie-break 必须带下标：max() 平局时返回**首次出现**（最旧）那条，
@@ -256,11 +301,11 @@ def verdict(crash: dict | None) -> dict:
       ① **被测/关联包崩溃一次即终止，不再等等看**——偶发崩溃与必现崩溃在
         「已经崩过一次」这件事上没有区别，继续跑只会让后续步骤建立在不可信的环境上；
       ② **崩溃/ANR 无论崩的是哪个包，结论一律 FAIL**——崩溃是真实质量信号，
-        BLOCKED 会把它稀释成「没有结论」；无关包崩溃不打断执行，但 finish 硬拒 PASS。
+        BLOCKED 会把它稀释成「没有结论」；其它进程崩溃不打断执行，但 finish 硬拒 PASS。
 
     返回 {"blocked": bool, "scope":..., "message":..., "kind":...}
       - blocked=True  → 必须记 FAIL 结论并立即 finish，**停止后续步骤**
-      - blocked=False → 无关包：不打断执行，但最终结论必须是 FAIL
+      - blocked=False → 其它进程：不打断执行，但最终结论必须是 FAIL
     """
     if not crash or not crash.get("new"):
         return {"blocked": False, "kind": "none", "message": ""}
@@ -279,9 +324,16 @@ def verdict(crash: dict | None) -> dict:
         }
     return {
         "blocked": False, "scope": scope, "kind": "note",
-        "message": (f"无关包 {proc} 发生{what}（已取证 crash.log）→ 不打断本次执行，"
-                    f"可继续验完剩余预期；但本会话最终结论必须是 **FAIL**"
-                    f"（summary 写明崩的包）—— finish 会拒绝 PASS。"),
+        # ★ 2026-12-03 用户裁决：删掉「无关包」这个说法。同一个系统进程崩溃
+        #   连发 4 次还被写成"无关"，等于给执行者递台阶（#282/#367 就是这么
+        #   判成 PASS 的）。崩溃就是崩溃，只描述事实 + 处置。
+        "message": (f"进程 {proc} 发生{what}（已取证 crash.log）。"
+                    f"崩溃无论崩的是哪个包，本会话结论必须是 **FAIL**"
+                    f"（summary 写明崩的进程/包与现象）—— finish 会拒绝 PASS。"
+                    f"可继续验完剩余预期，但结论不能改。"
+                    + (f" 若设备已软重启/回锁屏，先 system unlock 再继续。"
+                       if (crash.get("entry") or {}).get("process") == "system_server"
+                       else "")),
     }
 
 
