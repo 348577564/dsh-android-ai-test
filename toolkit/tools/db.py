@@ -261,6 +261,8 @@ CREATE TABLE IF NOT EXISTS sessions(
   perm_denied_keys TEXT,
   knowledge_shown INTEGER DEFAULT 0,
   knowledge_hint_keys TEXT,
+  app_version TEXT,
+  reversal_from TEXT,
   summary TEXT,
   report_path TEXT,
   started_at TEXT,
@@ -348,7 +350,10 @@ class SessionDB:
                          "ALTER TABLE sessions ADD COLUMN knowledge_shown INTEGER DEFAULT 0",
                          # ★ N-05：知识卡提示去重从"会话级一次性"改成"按卡键"
                          "ALTER TABLE sessions ADD COLUMN knowledge_hint_keys TEXT",
-                         "ALTER TABLE events ADD COLUMN call_id TEXT",
+                         # ★ 翻转检测：被测版本(客观锚点) + 翻转来源标记(webui 高亮)
+                          "ALTER TABLE sessions ADD COLUMN app_version TEXT",
+                          "ALTER TABLE sessions ADD COLUMN reversal_from TEXT",
+                          "ALTER TABLE events ADD COLUMN call_id TEXT",
                          # 结构化预期编号：#4 起 findings 能对齐"第几条预期"，
                          # 不再靠凑中文。expect_id 是按位置排的 1..N（机器比对用），
                          # expect_label 存用例原文写的编号（3-4 / 1~2 原样），仅供人读。
@@ -617,7 +622,8 @@ class SessionDB:
             if not line.startswith(cls._STATS_PREFIX))
 
     def finish_session(self, session_id: int, status: str, summary: str = "",
-                       package: str | None = None) -> bool:
+                       package: str | None = None,
+                       reversal_from: str | None = None) -> bool:
         if status not in STATUSES:
             raise ValueError(f"Invalid session status: {status}")
         conn = self._conn()
@@ -664,15 +670,66 @@ class SessionDB:
                     raise ValueError(f"Finding {finding['id']} is missing evidence or concrete observations")
                 for eid in ids:
                     self._validate_evidence(conn, session_id, eid)
+            # ★ reversal_from 与结论同事务落库（review Minor-2）：原来在
+            #   finish_session 提交后单独写，两事务间崩溃会留下
+            #   「PASS 但 reversal_from=NULL」—— webui 徽章看不到的假PASS盲区。
             conn.execute(
                 "UPDATE sessions SET status=?, summary=?, finished_at=?,"
-                " package=COALESCE(?, package) WHERE id=?",
-                (status, summary, self._now(), package, session_id))
+                " package=COALESCE(?, package),"
+                " reversal_from=COALESCE(?, reversal_from) WHERE id=?",
+                (status, summary, self._now(), package, reversal_from, session_id))
             conn.commit()
             return True
         except (sqlite3.Error, ValueError, OSError):
             conn.rollback()
             raise
+
+    # ── 翻转检测（FAIL→PASS / BLOCKED→PASS）────────────────────────
+    def set_app_version(self, session_id: int, version: str) -> None:
+        """记录本次被测应用的版本（versionName/code），翻转对比的客观锚点。"""
+        if not version:
+            return
+        conn = self._conn()
+        conn.execute("UPDATE sessions SET app_version=? WHERE id=?",
+                     (str(version)[:200], session_id))
+        conn.commit()
+
+    def set_reversal_from(self, session_id: int, text: str) -> None:
+        """翻转来源标记，如 `FAIL(#4)·版本未变`；webui 据此显示「PASS ⚠反转」。"""
+        conn = self._conn()
+        conn.execute("UPDATE sessions SET reversal_from=? WHERE id=?",
+                     (str(text)[:500], session_id))
+        conn.commit()
+
+    def previous_case_run(self, session_id: int) -> dict | None:
+        """同一条用例上一次**有结论**的正式会话，含每条预期的判定原文。
+
+        用途：翻转检测拿它当对比基准。为什么查库而不是只看 steps.yaml：
+        库是真相源（findings 带 expect_id/status/actual/note）；yaml 只是
+        库被手动清掉后的第二保险（回退逻辑在 session.py）。
+
+        匹配口径：优先 case_id，没有就用 title（start --case 时 title 是 md
+        首行，稳定）；排除自己和 running/diag。取 id 最大的一条 = 最近一次。
+        """
+        conn = self._conn()
+        row = conn.execute(
+            "SELECT id, case_id, title, status, summary, app_version, started_at"
+            " FROM sessions WHERE id != ? AND COALESCE(kind,'test')='test'"
+            " AND status IN ('PASS','FAIL','BLOCKED','ERROR')"
+            " AND (case_id IS NOT NULL AND case_id = "
+            "      (SELECT case_id FROM sessions WHERE id=?)"
+            "      OR title = (SELECT title FROM sessions WHERE id=?))"
+            " ORDER BY id DESC LIMIT 1",
+            (session_id, session_id, session_id)).fetchone()
+        if not row:
+            return None
+        out = dict(row)
+        fs = conn.execute(
+            "SELECT expect_id, status, actual, note FROM findings"
+            " WHERE session_id=? AND expect_id IS NOT NULL ORDER BY id",
+            (out["id"],)).fetchall()
+        out["findings"] = [dict(f) for f in fs]
+        return out
 
     def set_package(self, session_id: int, package: str) -> None:
         """首个 observe 回填被测包名（已有值不覆盖）。"""

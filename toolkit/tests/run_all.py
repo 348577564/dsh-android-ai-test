@@ -46,6 +46,7 @@ MODULES = [
     "test_perm_resolve.py",
     "test_perm_two_phase.py",
     "test_read_file_shape.py",
+    "test_reversal.py",
     "test_run_dir.py",
     "test_run_pointer.py",
     "test_suspect_timeliness.py",

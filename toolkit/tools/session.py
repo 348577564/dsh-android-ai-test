@@ -313,6 +313,44 @@ def _check_gate(db, session_id: int) -> tuple[dict | None, str]:
     return frame, ""
 
 
+# ── 翻转检测（FAIL/BLOCKED → PASS）───────────────────────────────────
+# 用户规则（2026-12-03）：同用例上次 FAIL、这次要判 PASS，必须让 Agent 当面
+# 自检「为什么翻转、这次是真 PASS 还是假 PASS」，并把理由永久留进 finding note。
+# 设计取舍：status 仍是四档，不做第五种 WARN —— WARN 是"复核状态"不是测试结论，
+# 塞进 status 会让全链都要回答"WARN 算不算通过"。翻转做成 PASS 上的标记。
+
+def _reversal_context(db, session_id: int) -> dict | None:
+    """同用例上一次有结论的会话 + 每条预期上次的判定。查不到返回 None。"""
+    try:
+        prev = db.previous_case_run(session_id)
+    except Exception:  # noqa: BLE001
+        return None
+    if not prev:
+        return None
+    fs = {}
+    for f in prev.get("findings") or []:
+        try:
+            fs[int(f["expect_id"])] = f
+        except (KeyError, TypeError, ValueError):
+            continue
+    return {"prev_id": prev["id"], "prev_status": prev.get("status"),
+            "prev_version": prev.get("app_version") or "", "prev_findings": fs}
+
+
+def _reversal_of(ctx: dict | None, expect_id: int, target_status: str):
+    """本次把第 expect_id 条判成 target_status，相对上次是否翻转。
+    只关心 FAIL/BLOCKED → PASS。返回 (是否翻转, 上次那条 finding, 上次结论)。"""
+    if not ctx or target_status != "PASS":
+        return False, None, ""
+    pf = ctx["prev_findings"].get(int(expect_id))
+    if not pf:
+        return False, None, ""
+    st = pf.get("status")
+    if st in ("FAIL", "BLOCKED"):
+        return True, pf, st
+    return False, None, ""
+
+
 def export_steps(db, session_id: int) -> tuple[str | None, str]:
     """把本轮「能复用的跳转步骤」导成 `<md文件名>_steps.yaml`。
 
@@ -558,8 +596,29 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
         f"source_run: {row.get('run_id') or 'unknown'}",
         f"last_run: {row.get('started_at') or ''}",
         f"verdict: {row.get('status') or ''}",
+        # ★ 翻转检测：被测版本 + 翻转标记 + 本次每条预期的判定原因。
+        #   steps.yaml 是**单快照**（覆盖写，只留最新一次），库被手清后它是
+        #   「上次为什么 FAIL」的第二保险 —— 值用 JSON 引号包，避免 actual
+        #   里的冒号/换行把 yaml 解析弄坏。
+        f"app_version: {json.dumps(str(row.get('app_version') or ''), ensure_ascii=False)}",
+        f"reversal_note: {json.dumps(str(row.get('reversal_from') or ''), ensure_ascii=False)}",
         f"step_count: {len(steps)}",
     ]
+    try:
+        _fs = db.findings_of(session_id) or []
+    except Exception:  # noqa: BLE001
+        _fs = []
+    if _fs:
+        lines.append("checks:")
+        for f in _fs:
+            if f.get("expect_id") is None:
+                continue
+            lines += [
+                f"  - expect_id: {f['expect_id']}",
+                f"    status: {json.dumps(str(f.get('status') or ''), ensure_ascii=False)}",
+                f"    actual: {json.dumps(str(f.get('actual') or ''), ensure_ascii=False)}",
+                f"    note: {json.dumps(str(f.get('note') or ''), ensure_ascii=False)}",
+            ]
     lines.append("steps:")
     # 起点：第 1 步之前得在哪个页面。执行前先验它，不然可能点错地方。
     if start_from:
@@ -643,6 +702,8 @@ def main() -> None:
                    help="不想数编号就给预期文本，会自动对到清单里的某一条")
     s.add_argument("--actual", default="")
     s.add_argument("--note", default="")
+    s.add_argument("--reversal-why", default="", dest="reversal_why",
+                   help="上次 FAIL 这次判 PASS 时必填：为什么翻转的真 PASS 自检理由")
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
 
     # ★ 批量记断言：一次调用写多条
@@ -849,6 +910,20 @@ def main() -> None:
                 except Exception:
                     notes.append(f"{cmd} 失败（可手动 logcat.py setup / clear）")
 
+            # ★ 翻转检测：记录被测 App 版本 —— 上次 FAIL 这次 PASS 时，
+            #   "版本变没变"是判断真修好还是假 PASS 的客观锚点（不靠 AI 记忆）。
+            try:
+                # ★ review：u2 的 shell() 返回 ShellResponse 对象（truthy），不是 str ——
+                #   直接把它给 re.search 会 TypeError 然后被 except 吞掉，版本锚点静默失效。
+                #   取 .output（与 common.capture 前景、state._perm_granted 同口径）。
+                _ver_txt = (d.shell(f"dumpsys package {args.package}").output or "") if args.package else ""
+                _vm = re.search(r"versionName=([^\s]+)", _ver_txt or "")
+                if _vm:
+                    db.set_app_version(sid, _vm.group(1))
+                    notes.append(f"被测版本 {_vm.group(1)}")
+            except Exception as _ver_err:  # noqa: BLE001
+                notes.append(f"被测版本读取失败：{_ver_err}")
+
             # ── 屏幕常亮：测试过程中不许灭屏 ────────────────────────────
             # 灭屏的代价不是「白等」那么简单：屏幕一黑，UI 树和截图都拿不到，
             # AI 会判成「控件找不到」，然后按 2 次上限记 BLOCKED —— 一条用例
@@ -970,6 +1045,24 @@ def main() -> None:
                 out["last_steps"] = steps
         except Exception as e:  # noqa: BLE001
             out.setdefault("warnings", []).append(f"步骤提示读取失败：{e}")
+        # ★ 翻转检测：同用例上次若 FAIL/BLOCKED，开场就把"上次为什么没过"摔给 Agent。
+        #   上次 FAIL → 本次判 PASS 时 check 会硬要求自检理由；BLOCKED → 只提醒。
+        try:
+            _rc = _reversal_context(db, sid)
+            if _rc and _rc.get("prev_status") in ("FAIL", "BLOCKED"):
+                _fails = [{"expect_id": k, "actual": (v.get("actual") or "")[:300]}
+                          for k, v in _rc["prev_findings"].items()
+                          if v.get("status") in ("FAIL", "BLOCKED")]
+                out["reversal_watch"] = {
+                    "prev_run": _rc["prev_id"],
+                    "prev_verdict": _rc["prev_status"],
+                    "prev_version": _rc["prev_version"],
+                    "prev_failures": _fails,
+                    "rule": ("本次若把上次 FAIL 的预期判 PASS，check 会要求 --reversal-why 自检，"
+                             "理由永久写进 finding note"),
+                }
+        except Exception:  # noqa: BLE001
+            pass
         print(json.dumps(out, ensure_ascii=False))
     elif args.cmd == "finding":
         sid = args.id if getattr(args, "id", None) else current_session()
@@ -1032,9 +1125,30 @@ def main() -> None:
         frame, why = _check_gate(db, sid)
         if frame is None:
             raise SystemExit(why)
+        # ★ 翻转硬门禁：上次 FAIL 这条、这次要判 PASS —— 没写自检理由不放行。
+        #   把上次 FAIL 的实际现象当面摔给 Agent，逼它回答"版本变了/bug 修了/
+        #   还是上次判错了"，不许糊里糊涂勾过去（假 PASS 比误判 FAIL 更危险）。
+        _rev_ctx = _reversal_context(db, sid)
+        _is_rev, _rev_pf, _rev_kind = _reversal_of(
+            _rev_ctx, target["id"], args.status)
+        if _is_rev and _rev_kind == "FAIL" and not args.reversal_why.strip():
+            raise SystemExit(
+                "第 %s 条上次判 FAIL，这次要判 PASS —— 必须先自检为什么翻转。\n"
+                "  上次 FAIL 的实际现象：%s\n"
+                "  请回答：是版本变了、bug 修了，还是上次判错了？\n"
+                "  用 --reversal-why \"本次版本 x→y，复现步骤已失效\" 写结论；"
+                "理由会永久记进 finding note。"
+                % (target["label"], (_rev_pf.get("actual") or "")[:300]))
+        _note = maybe_file(args.note)
+        if _rev_pf is not None:
+            _why = args.reversal_why.strip() or "（未写理由）"
+            _marker = (f"【翻转自检】上次(#{_rev_ctx['prev_id']}·{_rev_kind})"
+                       f"：{( _rev_pf.get('actual') or '')[:120]}"
+                       f"；本次判 PASS 的理由：{_why}")
+            _note = f"{_note}；{_marker}" if _note.strip() else _marker
         _expect_text = f"预期{target['label']} {target['text']}".strip()
         fid = db.add_finding(sid, args.status, _expect_text,
-                             maybe_file(args.actual), maybe_file(args.note),
+                             maybe_file(args.actual), _note,
                              event_ids=[frame["id"]],
                              expect_id=target["id"], expect_label=target["label"])
         # 勾选本身留一条轻量事件（不带证据），事后能看出"什么时候勾的"。
@@ -1051,6 +1165,10 @@ def main() -> None:
                "evidence_seq": frame.get("seq"),
                "remaining": len(left),
                "remaining_ids": [it["id"] for it in left]}
+        if _rev_pf is not None:
+            out["reversal"] = {"from": _rev_kind,
+                               "prev_run": _rev_ctx["prev_id"],
+                               "why": args.reversal_why.strip() or "（未写理由）"}
         if left:
             out["hint"] = ("还剩 %d 条没勾：%s —— 一条一条来，每条都先看到新状态"
                            % (len(left), "、".join(f"预期{it['label']}" for it in left)))
@@ -1183,7 +1301,22 @@ def main() -> None:
                 % (len(_pend),
                    "\n  ".join(f"预期{it['label']} {it['text'][:60]}"
                                for it in _pend)))
-        ok = db.finish_session(sid, args.status, summary, args.package)
+        # ★ 翻转落库：本次判 PASS 且存在 FAIL/BLOCKED → PASS，写 reversal_from
+        #   标记（webui 用它显示"PASS ⚠反转"），并把反转说明追加进 summary。
+        _rev_from = ""
+        if args.status == "PASS":
+            _rc = _reversal_context(db, sid)
+            if _rc and _rc.get("prev_status") in ("FAIL", "BLOCKED"):
+                _cur_ver = str(_session_row.get("app_version") or "")
+                _prev_ver = str(_rc.get("prev_version") or "")
+                _vtag = "版本未变" if (_cur_ver and _cur_ver == _prev_ver) else "版本已变/未知"
+                _rev_from = f"{_rc['prev_status']}(#{_rc['prev_id']})·{_vtag}"
+                summary = (summary + "\n\n【反转说明】本次结论由 %s 翻转为 PASS；"
+                           "每条翻转预期的自检理由见对应 finding note 的【翻转自检】标记。"
+                           "请复核这次是真通过还是上次误判。" % _rev_from).strip()
+        # reversal_from 与结论同事务落库（review Minor-2），不再单独写
+        ok = db.finish_session(sid, args.status, summary, args.package,
+                               reversal_from=_rev_from)
         # ★ 录屏收尾必须在结论落库**之后**：停止要等 scrcpy 把 MP4 尾写好，
         #   正常一两秒，scrcpy 卡住时要等到 timeout。放在前面，
         #   这份等待就白压在最关键的"把结论存下来"上 —— 关窗、超时、崩溃，
@@ -1253,6 +1386,7 @@ def main() -> None:
 
         out = {"ok": ok, "session_id": sid, "crash_events": crash_n,
                "findings": stats, "self_check": self_check,
+               "reversal_from": _rev_from,
                "hint": (f"本会话有 {crash_n} 个崩溃/ANR 事件 —— 无论崩的包与被测"
                          "是否相关，结论都应为 FAIL，报告需附崩溃包与 crash.log 证据路径")
                if crash_n else "无崩溃事件"}

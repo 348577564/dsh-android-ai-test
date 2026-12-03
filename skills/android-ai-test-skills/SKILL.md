@@ -253,6 +253,28 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 > 它们没有「证据绑当帧 + 两次勾选之间要有新动作」的门禁，放它们写 PASS 等于把护栏拆了。
 > 这两个命令只在没有清单的自由文本用例上写 PASS；有清单时一律 `check`。
 
+#### ⚠️ 翻转：上次 FAIL / BLOCKED，这次 PASS —— 必须当面自检
+
+同一个用例**上次 FAIL、这次 PASS** 时，`check --status PASS` 会被工具**硬拦**，
+必须补 `--reversal-why "<为什么这次过了>"` 才放行。
+
+```powershell
+& "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" `
+    check --status PASS --expect-id 1 --actual "<这一帧看到什么>" `
+    --reversal-why "<上次为什么 FAIL、这次为什么 PASS，比的是什么版本>"
+```
+
+- 被拦时工具会把**上次那条 FAIL 的 `actual` 原文**摔给你。先读它，再回答：
+  ① 应用版本 / 设备 / 用例有没有变？② 有没有人修过这个点、有没有证据？
+  ③ 如果什么都没变却"自己好了"，**优先怀疑上次或这次是假 PASS**，不要写一句"再试就好了"糊过去。
+- 理由会被工具原样写进 finding note（带 `【翻转自检】`），`finish` 再写进 summary 和 `_steps.yaml`；
+  WebUI 上这条记录会显示「PASS ⚠反转」黄标，可单独筛选出来复核。
+- **BLOCKED → PASS** 是软提醒：不写 `--reversal-why` 也放行，但同样带标记；
+  仍建议写明上次为什么没验成、这次怎么验成了。
+- ERROR → PASS、PASS → PASS 不需要这一步（首次跑、重复通过都不算翻转）。
+- 自检写不出来就别硬判 PASS：这次没把握就判 FAIL 或 BLOCKED，如实说明卡在哪。
+
+
 #### ⚠️ `event_id` 只在用 `finding`/`findings-batch` 时才要你抄
 
 这两个命令必须显式传 `--event-id`（从 `android_act` / `android_observe` 返回的

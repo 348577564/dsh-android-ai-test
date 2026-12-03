@@ -517,6 +517,18 @@
                               有清单时它们写 PASS 会被工具直接拒（没有绑当帧的门禁）。
                               那两个命令确实要用时，显式传 `--event-id`（边做边抄，不要事后补、不要空数组）。
                             
+                            ### 翻转：上次 FAIL / BLOCKED，这次 PASS
+
+                            - 同一个用例上次 FAIL、这次 PASS，`check --status PASS` 会被工具硬拦，**必须补 `--reversal-why`**；
+                              工具会把上次那条 FAIL 的 `actual` 摔给你，先读它再写理由。
+                            - 自检要回答：版本/设备/用例变没变、有没有人修过、有证据吗？
+                              什么都没变却"自己好了" → 优先怀疑假 PASS，别写"再试就好了"。
+                            - 理由写进 finding note（`【翻转自检】`），`finish` 自动写进 summary 与 `_steps.yaml`；
+                              WebUI 显示「PASS ⚠反转」，可单独筛出来复核。
+                            - BLOCKED→PASS 是软提醒（放行但带标记）；ERROR→PASS、PASS→PASS 不需要。
+                            - 写不出理由就别硬判 PASS —— 判 FAIL 或 BLOCKED，如实说明。
+
+
                             ### `start` 报「已有运行中的会话」
                             
                             `session.py start` 发现当前指针上有 `running` 的会话会停下报错，不会静默新建。

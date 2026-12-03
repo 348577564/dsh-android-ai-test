@@ -10,6 +10,7 @@ let showDiag = false;    // 测试记录是否显示验证/调试会话
 let recQuery = "";       // 测试记录搜索词（标题 / 结论 模糊匹配）
 let recSearchTimer = null; // 输入防抖：停止输入 1s 后自动搜索
 let recStatusFilter = []; // 测试记录结论筛选（多选）：空=不过滤
+let recReversalOnly = false; // 只看「上次 FAIL/BLOCKED → 这次 PASS」的翻转记录
 let viewSeq = 0;         // 导航令牌：迟到响应不覆盖当前视图
 
 // ── 主题（浅色 / 深色）──
@@ -53,6 +54,11 @@ async function api(path, opts) {
 const esc = s => String(s ?? "").replace(/[&<>"]/g,
   c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const statusChip = s => s ? `<span class="chip ${esc(s)}">${esc(s)}</span>` : "";
+// 翻转标记：上次 FAIL/BLOCKED、这次 PASS —— 这类 PASS 最容易是假的，单独挂个黄徽章。
+// 判定依据只认库里的 reversal_from（由 session.py finish 落库），前端不自己猜。
+const reversalChip = s => (s && s.status === "PASS" && s.reversal_from)
+  ? `<span class="chip REVERSAL" title="上次 ${esc(s.reversal_from)} —— 已自检并写明原因">⚠ 反转</span>`
+  : "";
 
 /* 标准时间展示：ISO(含毫秒/无时区) → YYYY-MM-DD HH:MM:SS
    后端存的是本地时间 isoformat（如 2026-09-21T18:57:09.517），
@@ -469,8 +475,10 @@ async function viewSessions() {
     const allow = recStatusFilter.map(x => x.toUpperCase());
     matched = matched.filter(s => allow.includes(String(s.status || "").toUpperCase()));
   }
+  if (recReversalOnly) matched = matched.filter(s => s.status === "PASS" && s.reversal_from);
   const fcount = recStatusFilter.length
     ? ` · 结论筛选 [${recStatusFilter.join("/")}] 命中 <b>${matched.length}</b> 条` : "";
+  const rcount = recReversalOnly ? ` · ⚠只看反转 命中 <b>${matched.length}</b> 条` : "";
 
   main.innerHTML = `
     <h1>测试记录</h1>
@@ -478,7 +486,7 @@ async function viewSessions() {
       <input type="search" id="rec-search" class="rec-search" placeholder="按标题或结论搜索…"
         value="${esc(recQuery)}" title="按标题或结论模糊匹配（不区分大小写），停止输入 1 秒自动搜索">
       <div class="sub rec-stats">正式测试 <b>${testN}</b> 条${diagN ? ` · 验证/调试 <b>${diagN}</b> 条（默认不显示）` : ""}${
-        q ? ` · 搜索"${esc(recQuery.trim())}"命中 <b>${matched.length}</b> 条` : ""}${fcount}</div>
+        q ? ` · 搜索"${esc(recQuery.trim())}"命中 <b>${matched.length}</b> 条` : ""}${fcount}${rcount}</div>
       ${diagN ? `<label class="chk"><input type="checkbox" id="show-diag"${showDiag ? " checked" : ""}>显示验证记录</label>` : ""}
       <button class="ghost sm theme-toggle" data-theme-toggle title="切换浅色/深色主题">🌙 深色</button>
     </div>
@@ -487,6 +495,8 @@ async function viewSessions() {
         <span class="sub rec-flt-label">按结论筛选：</span>
         ${STATUS_FILTERS.map(st => `<button class="stab${recStatusFilter.includes(st) ? " on" : ""}"
           data-st="${st}" title="筛选结论为 ${st} 的记录（可多选）">${statusChip(st)}</button>`).join("")}
+        <button class="stab${recReversalOnly ? " on" : ""}" id="rec-reversal-only"
+          title="只看上次 FAIL/BLOCKED、这次 PASS 的翻转记录（这类 PASS 最容易造假）">⚠ 只看反转</button>
         ${recStatusFilter.length ? `<button class="ghost sm" id="rec-flt-clear" title="清除结论筛选">清除筛选</button>` : ""}
       </div>
       <button class="ghost sm danger rec-batch-del" id="rec-batch-del" disabled
@@ -512,7 +522,7 @@ async function viewSessions() {
             ${s.kind === "diag" ? '<span class="tag-diag">验证</span>' : ""}
             <a class="row-link" data-id="${esc(s.id)}">${esc(s.title || `会话 #${s.id}`)}</a>
           </span>
-          <span class="c-status">${statusChip(s.status)}</span>
+          <span class="c-status">${statusChip(s.status)} ${reversalChip(s)}</span>
           <span class="c-pkg" title="${esc(s.package || "")}">${esc(pkgShort(s.package))}</span>
           <span class="c-start">${esc(fmtTime(s.started_at))}</span>
           <span class="c-dur">${fmtDuration(s.duration_seconds)}</span>
@@ -562,8 +572,10 @@ async function viewSessions() {
       else recStatusFilter.push(st);
       viewSessions();
     }));
+  const revBtn = $("#rec-reversal-only");
+  if (revBtn) revBtn.addEventListener("click", () => { recReversalOnly = !recReversalOnly; viewSessions(); });
   const clr = $("#rec-flt-clear");
-  if (clr) clr.addEventListener("click", () => { recStatusFilter = []; viewSessions(); });
+  if (clr) clr.addEventListener("click", () => { recStatusFilter = []; recReversalOnly = false; viewSessions(); });
   $$("[data-theme-toggle]").forEach(b =>
     b.addEventListener("click", () => { toggleTheme(); syncThemeButtons(); }));
   syncThemeButtons();
@@ -1006,7 +1018,7 @@ async function viewSession(id) {
         title="${s.has_video ? "播放本次执行录屏" : "该记录没有可用录屏"}">▶ 录屏回放</button>
     </div>
     <div class="detail-head">
-      <h1>${esc(s.title || `会话 #${s.id}`)} ${statusChip(s.status)}</h1>
+      <h1>${esc(s.title || `会话 #${s.id}`)} ${statusChip(s.status)} ${reversalChip(s)}</h1>
       <div class="meta">模块 ${esc(s.package || "—")} · 设备 ${esc(s.device || "—")} ·
         开始 ${esc(fmtTime(s.started_at))} → 结束 ${esc(fmtTime(s.finished_at))} · 耗时 ${fmtDuration(durationOf(s))}</div>
       ${s.user_input ? `<div class="quote">用例口述：${esc(s.user_input)}</div>` : ""}
@@ -1021,9 +1033,21 @@ async function viewSession(id) {
       </div>
     </div>
     <div class="final-result">
-      <span class="final-label">最终结果</span>${statusChip(s.status)}
+      <span class="final-label">最终结果</span>${statusChip(s.status)} ${reversalChip(s)}
       <span class="final-summary">${esc(s.summary || (s.status === "running" ? "执行中…" : "未写结论"))}</span>
     </div>
+    ${(() => {
+      if (s.status !== "PASS" || !s.reversal_from) return "";
+      const notes = (s.findings || []).filter(f => (f.note || "").includes("【翻转自检】"))
+        .map(f => f.note);
+      return `<div class="reversal-box">
+        <b>⚠ 翻转自检：上次 ${esc(s.reversal_from)} → 这次 PASS</b>
+        ${notes.length
+          ? notes.map(n => `<div class="small">${esc(n)}</div>`).join("")
+          : `<div class="small">（finding 里没找到翻转自检说明，请核对这条 PASS 是否可靠）</div>`}
+        ${s.app_version ? `<div class="small">本轮应用版本：${esc(s.app_version)}</div>` : ""}
+      </div>`;
+    })()}
     <h1 style="font-size:16px;margin:18px 0 12px">执行时间线</h1>
     <div class="timeline">
       ${s.events.map(e => {
