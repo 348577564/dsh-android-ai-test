@@ -6,10 +6,41 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_课程表信息编辑_177
-source_run: b6385ac5-915d-4109-9716-a93689fd39c2
-last_run: 2026-12-02T18:55:33.740
+source_run: 6723b8a7-395b-4022-b47c-bee6bb4aa83e
+last_run: 2026-12-04T12:57:11.664
 verdict: PASS
-step_count: 9
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 8
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "编辑页(et_schedule_name)标题字段显示「课程表名称（必填）」，点击进入后 noFilter 全量树出现 com.github.uiautomator:id/keyboard 节点( bounds 0,2390-3840,2515，125px 输入条)即键盘可弹出编辑；用 input 覆盖式输入 26 个字符 abcdefghijklmnopqrstuvwxyz 后，当帧 et_schedule_name 实际留存文本为 abcdefghijklmnopqrst（a..t=20 字符），超出部分被截断，最大 20 字符成立；名称为空时点完成弹 toast「课程表名称不能为空」，必填成立"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "点击「学期开始时间」行(rid=layout_semester_start_date)后当帧弹出日期选择弹框：标题「2026年9月1日周二」，三段式年/月/日滚轮（OCR 读到左列 2024-2028、中列 8-11、右列 1-3，中间高亮行为 2026/9/1），底部 rid=left_button「取消」/rid=right_button「确定」，即系统日期弹框，未选新日期，点取消退出"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "默认值实读：学期开始时间 tv_semester_start_date=2026年09月01日（新建未手动选过日期，由 App 自动给出）；当前周数 tv_current_week=第14周（本机今天 2026-12-04，每周起始日=星期一，9/1 起算 11/30~12/6 恰为第14周，与按当前时间推算一致，App 副标题 desc=根据你选择的开学日期推算当前周数）。点击可修改成立：tap layout_current_week 弹出标题「当前周数」的滚轮选择框（OCR 读得 12/13/14/15/16，中间高亮=14），在高亮行下方(1918,1465)点一次后滚轮变为 13/14/15/16/17、高亮=15，点确定(rid=button1)后页面回显改为「第15周」"
+    note: ""
+  - expect_id: 4
+    status: "PASS"
+    actual: "默认值：进入编辑页未操作时 tv_total_weeks=20周（texts 实读）。点击可选择：tap layout_total_weeks 弹出标题「学期总周数」的滚轮选择框（OCR 读得 18/19/20/21/22，中间高亮=20，即默认20周），在高亮行下方(1918,1466)点一次选 21，点确定(rid=button1)后页面 tv_total_weeks 回显改为「21周」，可选择并生效"
+    note: ""
+  - expect_id: 5
+    status: "PASS"
+    actual: "默认关闭：刚进入编辑页未点击过任何开关时（step03 空白帧）android_vision 判定「周末是否有课」开关为关闭（滑块在左、轨道灰）；可点击开启：tap layout_weekend_classes(1920,1331) 后当帧 android_vision 复判该行开关为开启（滑块在右/蓝色），同行「显示非本周课程」此时仍为关闭，说明状态确实被本次点击翻转"
+    note: ""
+  - expect_id: 6
+    status: "PASS"
+    actual: "默认关闭：进入编辑页从未点击过该行时，step03 空白帧与 step16 帧（此时只点过周末有课）android_vision 两次均判「显示非本周课程」开关为关闭；可点击开启：tap layout_show_non_current_week(1920,1571) 后当帧 vision 复判该开关=开启（同时「周末是否有课」仍为开启），两开关均可独立点击开启"
+    note: ""
+  - expect_id: 7
+    status: "PASS"
+    actual: "两态对比：① 名称为空、开学日期行也未显示内容时（step03 刚进入页未填写），android_vision 判右上角「完成」(rid=save_view)文字呈浅灰/淡色（置灰态），且当帧实测点它不会保存——仍停在 EditTimetableActivity 并弹 toast「课程表名称不能为空」（页面不退出）；② 名称填 G177课表 + 学期开始时间=2026年09月01日 都有内容时（step26 帧），vision 判「完成」为黑色正常可点态，当帧点 save_view(3690,222) 后 toast「保存成功」、页面跳到 TimetableActivity 并显示 G177课表/第14周。说明：置灰是视觉态，空内容时控件仍可点击但被必填校验拦住（不保存、不退出），两项都有内容才能完成保存 —— 与用例意图一致，如实记录这一细节"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
@@ -22,34 +53,30 @@ steps:
     via: text=课程表
     expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
   - n: 3
-    why: 进入课程表列表/设置页
-    via: rid=action_curriculum_table_settings
-    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
-  - n: 4
-    why: 新建课程表，进入基本信息编辑页
-    via: rid=action_add_schedule
+    why: 手动创建课程表，进入课程表基本信息编辑页
+    via: rid=btnCreateManually
     expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
-  - n: 5
-    why: 点击学期开始时间，看是否调用系统日期弹框（预期2）
+  - n: 4
+    why: 点击学期开始时间，确认调用系统日期弹框
     via: rid=layout_semester_start_date
     expect: rid=button_divider2
     in_page: true
-  - n: 6
-    why: 取消日期弹框，不改开学日期
+  - n: 5
+    why: 取消日期弹框，不修改开学日期
     via: rid=left_button,text=取消
     expect: rid=action_save
     in_page: true
-  - n: 7
-    why: 点击当前周数，验证可修改（预期3）
+  - n: 6
+    why: 点击当前周数，验证可修改
     via: rid=layout_current_week
     expect: rid=alertTitle
     in_page: true
-  - n: 8
-    why: 点击学期总周数，看弹框可选周数（预期4）
+  - n: 7
+    why: 点击学期总周数，查看可选项
     via: rid=layout_total_weeks
     expect: rid=alertTitle
     in_page: true
-  - n: 9
-    why: 两个必填项都有内容后点击完成，验证可保存（预期7 正向分支）
+  - n: 8
+    why: 名称与学期开始时间都有内容后点完成，验证可保存
     via: rid=save_view
-    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity

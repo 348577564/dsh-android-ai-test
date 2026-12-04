@@ -6,10 +6,17 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_备注粘贴_146
-source_run: bbc64c05-8653-4646-a2d8-ae7177202c6e
-last_run: 2026-12-03T10:16:24.295
-verdict: BLOCKED
-step_count: 2
+source_run: 361c702c-f1d3-449b-94f6-13c63f7fd97c
+last_run: 2026-12-04T17:01:12.251
+verdict: PASS
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: "BLOCKED(#369)·版本未知"
+step_count: 7
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "预期3三条断言全部实地取到（纯 UI 剪贴板回路，非打字灌入）。①无崩溃/停止运行/无响应：全程 41 个操作事件，前台包始终 com.zui.calendar，每步 dump 正常取到，保存后返回 AllInOneActivity 且 toast=保存成功；test.db 查 session_id=456 的 anomalies=[]、terminated=0、crash/ANR 记录 0 条。②可粘贴大量文字到备注：备注框先落 750 字原文（START146+日历备注粘贴测试×92+END146）→长按正文调浮条（OCR 定位，浮条不在 UI 树）→点全选（浮条上移为 剪切/复制/分享）→点复制@2432,914（step25_copy）→input 清空备注回 hint 备注态（step26_clear）→空框长按出「粘贴」@1284,1043（step27_lp_empty/step28_ocr_paste）→点粘贴，step29_paste/dump.xml 里 reminderDescription.text len=750、与原文逐字 exact_match=True、首 START146日历备注粘贴测试 尾 测试日历备注粘贴测试END146；保存后重开详情 com.zui.calendar.feature.reminder.ReminderInfoActivity，reminderInfoTvDescription.text len=750、exact_match=True，无 maxLines/ellipsize（未截断）。③排版显示正常：备注节点 bounds[264,903][3708,1893] 完整落在父容器 reminderInfoLlDescription[0,903][3840,1893] 内、其下紧跟 divider y=1893；android_layout_check 对 step37/step38 两帧各扫 19 节点，count=0、strict_count=0（无控件堆叠/遮挡/溢出）；android_vision 判该行距均匀、无压字重叠串行、无半截字、无乱码方块或空白大块、底部按钮条未与文字叠合、无白屏错位。显示形式=整段多行铺开一次看全（备注块高 990px，无需滚动）。备注字数 750 在该输入框容量内，未触发上一批记录过的 1000 字上限截断。"
+    note: "【翻转自检】上次(#369·BLOCKED)：粘贴路径不可达，验证没发生：系统剪贴板为空。长按已聚焦的标题框（reminder_title，bounds=[1284,382,3708,460]）确实弹出了文本操作浮条，OCR 逐字读到「剪切复制分享全选」（bounds=[1153,25；本次判 PASS 的理由：上一轮同案会话 369（2026-12-03，同机 HA2FHGF6、同版本 9.1.0.167-2026.11.16-release、用例原文未变、无人修复过）判 BLOCKED，其 actual 是：粘贴路径不可达、系统剪贴板为空、长按已聚焦框只出「剪切复制分享全选」没有粘贴项，验证根本没发生。本轮翻转的唯一变量是执行手段：不再依赖外部往剪贴板灌数据，而是按历史 PASS 会话 49/185 已验证过的纯 UI 回路，先把 750 字原文 input 到同一个备注框，再长按调浮条→全选→复制，让内容真正进系统剪贴板；随后把备注框清空回 hint 态，空框长按确实出现了「粘贴」项并点击，粘贴回来的文本经 dump 逐字比对与原文 exact_match（len=750）。也就是上一轮缺失的前置（剪贴板非空）这次被补齐，粘贴这一步实地发生了并留下 step25_copy/step26_clear/step27_lp_empty/step29_paste/step38_detail_full 五帧证据，不是「再试一次就好了」的假 PASS。"
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
@@ -17,6 +24,28 @@ steps:
     via: rid=action_add_all_event
     expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
   - n: 2
-    why: 退出不保存，避免留下脏数据（本机构建不可清数据）
+    why: 保存该提醒事件（备注为粘贴回来的 750 字）
+    via: rid=save_view
+    expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 3
+    why: 找进入「纵览/提醒」列表的入口以打开刚保存的事件详情
+    via: rid=iv_more
+    expect: rid=item_title
+    in_page: true
+  - n: 4
+    why: 进纵览页找提醒分类
+    via: text=纵览
+    expect: activity=com.zui.calendar.feature.agenda.NewBuildList
+  - n: 5
+    why: 切到提醒分类，找 G146粘贴测试
+    via: text=提醒
+    expect: rid=bottom_layout
+    in_page: true
+  - n: 6
+    why: 打开该提醒详情页，核验粘贴后的备注内容与排版
+    via: rid=click_layout
+    expect: activity=com.zui.calendar.feature.reminder.ReminderInfoActivity
+  - n: 7
+    why: 回日历首页收尾，确认设备停留位置
     via: rid=backtext
     expect: activity=com.zui.calendar.AllInOneActivity

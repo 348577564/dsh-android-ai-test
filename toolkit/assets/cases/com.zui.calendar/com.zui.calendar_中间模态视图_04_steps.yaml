@@ -6,53 +6,59 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_中间模态视图_04
-source_run: 57fd5d66-8be5-4e15-b743-29616aa5e793
-last_run: 2026-12-02T19:18:59.785
+source_run: ef18c4d1-ed77-4940-bfc1-8854c4e31ca4
+last_run: 2026-12-04T12:15:39.292
 verdict: PASS
-step_count: 13
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 14
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "步骤1 新建事件（日程分类，NewBuildActivity）：①开始时间（rid=start_layout）弹出标题「2026年12月4日 周五 12:15」+三列滚轮+取消/确定，视觉判定A=中间浮层（卡片居中、四周变暗原页面可见，非底部面板/非全屏）；②结束时间（rid=end_layout）标题「2026年12月4日 周五 13:15」，同样判定A中间浮层；③重复（rid=rrule_layout）标题「重复」列表（不重复/每天/每个工作日/每周星期五/每月第一个周五/每月4日/每年12月4日）+button2取消，判定A中间浮层，上下左右均不贴边、背景新建页压暗可见。步骤2 日历设置（GeneralSettingsActivity）：④每周起始日（WeekStartDayActivity，选项 语言区域默认/星期六/星期日/星期一）判定A中间浮层——白色卡片浮在变暗的上一层页面上，未贴屏幕底边，星期一单选圆点为选中态；⑤日历内容显示、⑥提醒设置（LenovoSettingsActivity）、⑦抢火车票提醒（GrabVoteSettingsActivity）同为中心浮层卡片（左上角均带「关闭」）。全部弹框均为中间布局显示，符合预期。"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 打开新建事件页
+    why: 用例04步骤1：新建事件
     via: rid=action_add_all_event
     expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
   - n: 2
-    why: 打开时间设置弹框（含开始/结束时间）
-    via: rid=eventTimeLayout
-    expect: rid=button_divider2
-    in_page: true
-  - n: 3
-    why: 切到日程类型（含开始/结束时间、重复字段）
+    why: 切到日程分类，出现开始/结束时间字段
     via: text=日程
     expect: rid=busy_layout
     in_page: true
-  - n: 4
+  - n: 3
     why: 打开开始时间弹框
     via: rid=start_layout
     expect: rid=button_divider2
     in_page: true
-  - n: 5
+  - n: 4
     why: 打开结束时间弹框
     via: rid=end_layout
     expect: rid=button_divider2
     in_page: true
-  - n: 6
+  - n: 5
     why: 取消结束时间弹框
     via: rid=left_button
     expect: rid=action_menu_view
     in_page: true
-  - n: 7
-    why: 打开重复（重复规则）弹框
+  - n: 6
+    why: 打开重复弹框
     via: rid=rrule_layout
     expect: rid=restart
     in_page: true
+  - n: 7
+    why: 不保存退出新建事件页，回首页去日历设置
+    via: rid=backtext
+    expect: activity=com.zui.calendar.AllInOneActivity
   - n: 8
-    why: 打开更多菜单，找设置入口
+    why: 打开右上角菜单找设置入口
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
   - n: 9
-    why: 进入日历设置页
+    why: 进入日历设置
     via: text=设置
     expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
   - n: 10
@@ -60,14 +66,18 @@ steps:
     via: text=每周起始日
     expect: activity=com.zui.calendar.settings.display.WeekStartDayActivity
   - n: 11
-    why: 打开默认提醒方式弹窗，取 bounds
-    via: text=默认提醒方式
-    expect: activity=com.zui.calendar.settings.reminder.DefaultRemindTypeActivity
+    why: 打开日历内容显示（看是否为弹窗）
+    via: text=日历内容显示
+    expect: activity=com.zui.calendar.settings.common.LenovoSettingsActivity
   - n: 12
-    why: 打开时区列表界面取 bounds
-    via: text=自定义时区
+    why: 进入提醒设置，找有弹窗的项目
+    via: text=提醒设置
     expect: activity=com.zui.calendar.settings.common.LenovoSettingsActivity
   - n: 13
-    why: 打开抢火车票设置弹窗，看是否为中间弹框
+    why: 打开抢火车票设置弹窗
     via: text=抢火车票设置
     expect: activity=com.zui.calendar.settings.ticket.GrabVoteSettingsActivity
+  - n: 14
+    why: 关闭抢火车票提醒浮层（未改选项），回设置主页
+    via: text=关闭
+    expect: activity=com.zui.calendar.settings.GeneralSettingsActivity

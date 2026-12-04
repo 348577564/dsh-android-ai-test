@@ -6,60 +6,111 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_一键恢复_90
-source_run: d1a94027-3db9-4b28-80b4-29ff5a076765
-last_run: 2026-12-03T22:22:31.999
+source_run: b8b5bbfa-21ce-41e4-a478-a82236172af5
+last_run: 2026-12-04T13:46:01.809
 verdict: FAIL
 app_version: "9.1.0.167-2026.11.16-release"
 reversal_note: ""
-step_count: 8
+step_count: 20
 checks:
   - expect_id: 1
     status: "PASS"
-    actual: "冷启动后菜单→设置，前台 activity=com.zui.calendar.settings.GeneralSettingsActivity，设置项列表正常显示"
+    actual: "清数据(pm clear com.zui.calendar=Success)并走完首次引导后，桌面 dock 日历图标(2364,2368)再次打开日历正常，落位 com.zui.calendar.AllInOneActivity（12月月视图+当日清单，无崩溃无白屏）；iv_more 菜单=课程表/纵览/年视图/设置，点「设置」→ activity=com.zui.calendar.settings.GeneralSettingsActivity。顺带记录清数据后的应用设置实际值：每周起始日=星期一、抢火车票设置=暂不显示、日历分类=显示、联想账号=点击登录(未登录)、默认提醒方式=通知栏提醒、提醒铃声=默认铃声、自定义时区=(GMT+8:00)北京——均与清数据前记录的默认值相同（清数据前这两项本来就是星期一/暂不显示，无法据本次判断「被重置」，只能确认回到/保持默认）。"
     note: ""
   - expect_id: 2
     status: "FAIL"
-    actual: "点「一键恢复」后未进入恢复流程，toast（logcat 实测）为「未找到可用的备份记录」，不是「恢复成功」"
+    actual: "按用例预置条件顺序执行（已备份过 → 清除日历的数据）后点「一键恢复」(rid=restore_button 2886,2293)，底部 Toast 原文=「未找到可用的备份记录」(OCR 于 evidence/90/step33_oneclick_restore/shot.png，中心 1919,2086)，不是预期的「恢复成功」⇒ 判 FAIL。原因（已双证）：备份记录本身属于应用数据，pm clear com.zui.calendar 连同 /sdcard/Android/data/com.zui.calendar 一起删除——自定义恢复列表清空(只剩标题+「从其它位置导入日程」，evidence/90/step34_custom_restore_empty)，adb find /sdcard 已搜不到任何 日历/calendar/backup 备份文件。补充验证功能本身没坏：重新点一键备份(13:50:45 生成 日历_2026年12月4日_13时50分43秒)→再 app 内删除 G46日程(13:29-14:29)→再点一键恢复，logcat toast=「恢复成功」(evidence/90/step48_oneclick_restore_valid，settle=200 那帧截图未截到浮层，toast 取自 logcat 通道)。即：用例 90 的前置组合在本机自相矛盾——清数据会把用来恢复的备份一起清掉。"
     note: ""
   - expect_id: 3
-    status: "PASS"
-    actual: "清数据后事件经云回灌仍有：今日23条（G20事件C、T19全天改日期×2、纪念日、王先生的生日、hhh的生日、46倒数日T1、G16_0103、G16C/B/A_0105、G15_0110、G16_0115、G16_0118、G15_0125、春节、G15_0520、G15_0615、T18时间段事件、34重复日程T3×3），与清数据前清单一致；数量未因恢复操作变化，未能证明恢复生效"
+    status: "FAIL"
+    actual: "步骤3 核对结果：事件与备份前不一致（数量与内容都不符）。三个数字：备份前(89会话快照)=17条事件+课程表G177课表（日程7/课程2/提醒3/倒数日1/生日2/纪念日2，其中12-04日程行=6）；破坏后(pm clear com.zui.calendar + app内删除4次)=7条事件（只剩日程7个标题，12-04日程行=8，含92遗留的+8h重复实例），提醒tab「无事件」、课程tab「无课程」、倒数日「无事件」、生日「无事件」、纪念日「无事件」、课程表页「还未添加课程表」；恢复后(点一键恢复，logcat toast=恢复成功)=仍7条事件（12-04日程行变成11：全天G18B x2、12:12超长、12:39G35、12:40G18A、13:28G34、20:12超长、20:39G35、20:40G18A、21:28G34、21:29G46日程），非日程分类与课程表全部仍为空。差异项：(1)10条事件缺失且未恢复——c112恢复预置提醒、G46提醒、G47提醒、G23课程、G46课程、G46倒数日、G46生日、G47生日、G46纪念日、G47纪念日，课程表G177课表也仍为空；(2)13:29-14:29 G46日程 在备份之后被我删除（备份记录=日历_2026年12月4日_13时50分43秒，早于该删除），恢复后列表里不存在这条，只有21:29-22:29的G46日程重复行，从UI无法判定是被+8h错位写回还是被去重；(3)反而多回来5条重复实例（第二个全天G18B、20:12超长、20:39G35等，删除发生在备份之前却重现）；(4)G34重复日程的每日实例被截断：恢复后12-05只剩21:28-22:28一条（破坏前12-05同时有13:28与21:28两条，见evidence/90/step33破坏后现场），12-06、12-07变「无事件」，而该事件定义为每天重复至2026-12-31。归因如实说明：pm clear 把分类数据与历史备份文件一起清掉了，我重建的备份生成于分类已空之后，里面本来就不含那10条事件和课程表，所以差异(1)属于用例前置链自身导致不可恢复，不能全记在恢复动作上；但差异(2)(3)(4)是一键恢复自身行为异常（备份内存在的条目没带回、备份前删除的条目被带回、重复序列实例丢失）。证据帧：evidence/90/step50_main_after_restore、step51_agenda_scroll、step73_agenda_top、step76_richeng_1205、step77_agenda_days、step79_overview2、step80_tab_remind、step81_tab_course、step82_tab_birthday、step83_tab_countdown、step86_timetable_after。"
     note: ""
-start_from: activity=com.zui.calendar.AllInOneActivity
+start_from: activity=com.zui.calendar.feature.timetable.widget.TimetableGuideActivity
 steps:
   - n: 1
-    why: 切到待办清单，盘点清数据前的事件
-    via: tab_todo=待办
-    expect: rid=ic_status_all
-    in_page: true
+    why: 关闭首次启动课程表引导，进主日历看事件是否还在
+    via: rid=timetable_guide_button,text=我知道了
+    expect: activity=com.zui.calendar.AllInOneActivity
   - n: 2
-    why: 打卡日历侧栏的纵览视图，盘点全部日程
-    via: rid=action_add_all_event
-    expect: rid=item_title
+    why: 核对 pm clear 后课程分类是否被清空
+    via: text=课程
+    expect: rid=bottom_layout
     in_page: true
   - n: 3
-    why: 切回日历列表，记录清数据前当天日程
-    via: tab_calendar=日历
-    expect: rid=action_back_today
+    why: 核对 pm clear 后日程分类（provider 数据）条数
+    via: text=日程
+    expect: rid=click_layout
     in_page: true
   - n: 4
-    why: 清数据后首启权限说明页，点同意
-    via: button1=同意
-    expect: activity=com.zui.calendar.feature.timetable.widget.TimetableGuideActivity
+    why: 回主视图，走菜单查课程表是否还在
+    via: rid=backtext,text=纵览
+    expect: activity=com.zui.calendar.AllInOneActivity
   - n: 5
-    why: 打开菜单进设置（用例步骤1）
+    why: 打开一条 92 恢复产生的重复 全天G18B 详情，找删除入口
+    via: rid=agenda_item_text_container,text=G18B全天日程
+    expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity
+  - n: 6
+    why: 用例90步骤1：桌面打开日历
+    via: text=日历
+    expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 7
+    why: 核实清数据后备份记录是否还在（自定义恢复列表）
+    via: rid=selecte_restore_layout,text=自定义恢复
+    expect: activity=com.zui.calendar.data.backup.SelectRestoreActivity
+  - n: 8
+    why: 返回备份与恢复页，重做一份备份以单独验证一键恢复功能
+    via: rid=backtext
+    expect: activity=com.zui.calendar.settings.LenovoSettingsBackupActivity
+  - n: 9
+    why: 进设置
+    via: text=设置
+    expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
+  - n: 10
+    why: 进入备份与恢复页
+    via: text=备份与恢复
+    expect: activity=com.zui.calendar.settings.LenovoSettingsBackupActivity
+  - n: 11
+    why: 用例步骤3：回主日历查看事件
+    via: text=关闭
+    expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 12
+    why: 返回备份与恢复页
+    via: rid=back
+    expect: rid=button_divider2
+    in_page: true
+  - n: 13
+    why: 误触弹出的日期对话框，点取消还原界面
+    via: rid=left_button
+    expect: rid=action_add_all_event
+    in_page: true
+  - n: 14
+    why: 打开更多菜单进纵览核对分类
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
-  - n: 6
-    why: 进入设置界面（预期1）
-    via: text=设置
-    expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
-  - n: 7
-    why: 进入备份与恢复（步骤2）
-    via: text=备份与恢复
-    expect: activity=com.zui.calendar.settings.LenovoSettingsBackupActivity
-  - n: 8
-    why: 关闭设置看日历事件（步骤3）
-    via: text=关闭
+  - n: 15
+    why: 关闭菜单
+    via: rid=iv_more
+    expect: rid=action_add_all_event
+    in_page: true
+  - n: 16
+    why: 查恢复后课程表是否回来
+    via: text=课程表
+    expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity
+  - n: 17
+    why: 进纵览核对恢复后各分类与后续日期
+    via: text=纵览
+    expect: activity=com.zui.calendar.feature.agenda.NewBuildList
+  - n: 18
+    why: 核对恢复后提醒分类是否有数据
+    via: text=提醒
+    expect: rid=bottom_layout
+    in_page: true
+  - n: 19
+    why: 返回主界面以打开课程表
+    via: rid=backtext
     expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 20
+    why: 核对一键恢复后课程表是否恢复
+    via: text=课程表
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity

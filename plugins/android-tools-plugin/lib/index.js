@@ -330,6 +330,7 @@ export function apply(ctx, config = {}) {
           type: 'string',
           description: '配合 permAction 的权限类型标记，如 media_images / camera',
         },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '设备 serial' },
         full: {
           type: 'boolean',
@@ -351,7 +352,7 @@ export function apply(ctx, config = {}) {
       },
       async execute(args, exec) {
         if (args.action === 'multi_stage_swipe') {
-          const allowed = new Set(['action', 'start', 'stages', 'via', 'why', 'name', 'expect', 'settle', 'serial', 'full'])
+          const allowed = new Set(['action', 'start', 'stages', 'via', 'why', 'name', 'expect', 'settle', 'serial', 'full', 'handle'])
           const mixed = Object.keys(args).filter((key) => !allowed.has(key))
           if (typeof args.start !== 'string' || !Array.isArray(args.stages) || !args.stages.length || mixed.length) {
             return { ok: false, rejected: true, execution_state: 'not_executed',
@@ -388,6 +389,7 @@ export function apply(ctx, config = {}) {
         push('--via', args.via)
         push('--why', args.why)
         push('--name', args.name)
+        push('--handle', args.handle)
         push('--expect', args.expect)
         // ★ text 不能走 push：空字符串是「清空输入框」的合法语义，
         //   而 push 会把空串当成「没传」丢掉。文本走 stdin 的 JSON argv，
@@ -418,6 +420,7 @@ export function apply(ctx, config = {}) {
       description:
         '看当前屏幕：返回前台包/activity、可点清单（next）、UI 树（nodes）。不需要设备动作时用它。',
       parameters: {
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '设备 serial' },
         name: { type: 'string', description: '证据名' },
         noFilter: {
@@ -444,6 +447,7 @@ export function apply(ctx, config = {}) {
         const rest = []
         if (args.serial) rest.push('--serial', String(args.serial))
         if (args.name) rest.push('--name', String(args.name))
+        if (args.handle) rest.push('--handle', String(args.handle))
         if (args.noFilter === true) rest.push('--no-filter')
         if (args.full === true) rest.push('--full')
         return runTool('observe.py', rest, exec)
@@ -533,6 +537,7 @@ export function apply(ctx, config = {}) {
       description:
         '对当前屏幕截图做 OCR，返回文字及其坐标（center 可直接当作 android_act 的 x/y）。用于读 toast、Canvas 自绘控件这类 UI 树拿不到的文字。',
       parameters: {
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '设备 serial' },
         name: { type: 'string', description: '证据名' },
         image: {
@@ -560,6 +565,7 @@ export function apply(ctx, config = {}) {
         const rest = []
         if (args.serial) rest.push('--serial', String(args.serial))
         if (args.name) rest.push('--name', String(args.name))
+        if (args.handle) rest.push('--handle', String(args.handle))
         if (args.image) rest.push('--image', String(args.image))
         if (args.region) rest.push('--region', String(args.region))
         return runTool('read.py', rest, exec)
@@ -746,6 +752,7 @@ export function apply(ctx, config = {}) {
           type: 'string',
           description: 'start 用，可选的相对 activity 名，如 .MainActivity',
         },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '设备 serial' },
       },
       output: {
@@ -767,6 +774,7 @@ export function apply(ctx, config = {}) {
         if (args.perm) rest.push('--perm', String(args.perm))
         if (args.activity) rest.push('--activity', String(args.activity))
         if (args.serial) rest.push('--serial', String(args.serial))
+        if (args.handle) rest.push('--handle', String(args.handle))
         return runTool('state.py', rest, exec)
       },
     }),
@@ -791,6 +799,7 @@ export function apply(ctx, config = {}) {
         },
         why: { type: 'string', description: '动作理由，记录到时间轴' },
         name: { type: 'string', description: '证据名，如 case85/step07' },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '多设备时指定设备 serial' },
         settle: { type: 'integer', description: '动作完成后的稳定等待，非负整数毫秒，默认 500；不改变预设动作' },
         expect: { type: 'string', description: '落点检查点，如 activity=XxxActivity 或 rid=xxx' },
@@ -811,7 +820,7 @@ export function apply(ctx, config = {}) {
         ],
       },
       async execute(args, exec) {
-        const allowed = ['action', 'why', 'name', 'serial', 'settle', 'expect', 'full']
+        const allowed = ['action', 'why', 'name', 'serial', 'settle', 'expect', 'full', 'handle']
         const unknown = Object.keys(args).filter((key) => !allowed.includes(key))
         let error
         if (unknown.length) error = 'android_gesture 不接受参数: ' + unknown.join(', ')
@@ -821,7 +830,7 @@ export function apply(ctx, config = {}) {
           error = 'settle 必须为非负整数毫秒'
         if (error) return { ok: false, rejected: true, execution_state: 'not_executed', error }
         const rest = [args.action]
-        for (const key of ['why', 'name', 'serial', 'settle', 'expect']) {
+        for (const key of ['why', 'name', 'serial', 'settle', 'expect', 'handle']) {
           if (args[key] !== undefined && args[key] !== null && args[key] !== '')
             rest.push('--' + key, String(args[key]))
         }
@@ -873,6 +882,7 @@ export function apply(ctx, config = {}) {
           type: 'number',
           description: '动作后稳定等待毫秒数，默认 500',
         },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '设备 serial；只有一台设备时可省略' },
         full: {
           type: 'boolean',
@@ -907,6 +917,7 @@ export function apply(ctx, config = {}) {
         push('--to', args.to)
         push('--why', args.why)
         push('--name', args.name)
+        push('--handle', args.handle)
         push('--expect', args.expect)
         push('--settle', args.settle)
         push('--serial', args.serial)

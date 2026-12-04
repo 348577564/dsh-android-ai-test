@@ -6,67 +6,92 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_纵览表农历_47
-source_run: 146cb772-007c-46c1-a299-0473fd2c2aa3
-last_run: 2026-12-02T17:31:57.224
+source_run: 0fbea1b1-a6dd-4daf-bcbd-0672d3835b1d
+last_run: 2026-12-04T12:34:15.812
 verdict: PASS
-step_count: 13
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 14
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "冷启动后停在日历主界面 com.zui.calendar/.AllInOneActivity；点 rid=action_add_all_event(3426,222) 后 activity=com.zui.calendar.feature.newbuild.NewBuildActivity，标题「新建事件」，左侧有 提醒/日程/课程/倒数日/生日/纪念日 六个分类，默认落在提醒表单（rid=reminder_title「请输入提醒」2496,421、时间行 rid=eventTimeLayout=2026年12月4日 周五 12:34、提醒行 reminderTimeLayout=任务发生时、重复行 reminderRepeatLayout=不重复、备注 reminderDescription），右上 rid=save_view「完成」"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "三类事件的名称与农历日期均能正常输入并回显（当前帧=纪念日表单）：①提醒：rid=reminder_title 输入 G47提醒，时间弹框(取消1619,1864/确定2220,1864)点 rid=lunarToggle「按照农历选择」后 lunarToggle.checked=true、标题由「2026年12月4日 周五 12:34」变「2026年十月廿六 周五 12:34」，滚轮选到 十月廿七 13时，确定后行内显示「2026年十月廿七 周六13:34」；②生日：rid=birthdayTvName 输入 G47生日，日期弹框(取消1619,1892/确定2220,1892)切农历后标题「腊月初四」，月列点 冬月、日列点 初五 →「冬月初五」，确定后 rid=birthdayLlDate 显示「冬月初五」；③纪念日：rid=rememberTvTitle 输入 G47纪念日，日期弹框(取消1619,1844/确定2220,1844)切农历后标题「2026（丙午）年十月廿六」，月列点 冬月、日列点 廿七 →「2026（丙午）年冬月廿七」，确定后 rid=rememberLlDate 显示「2026年冬月廿七 周一」，且表单开关由「同时提醒农历纪念日」自动变为「同时提醒公历纪念日」(rememberStGregorian checked=true)"
+    note: "口径说明：提醒/生日/纪念日三个表单本身只有一个日期(时间)字段，界面上没有独立的「结束时间」入口（提醒=时间/开始日期，生日=生日日期，纪念日=纪念日日期），用例步骤2 的「起始时间和结束时间」在这三类上只能取到同一个农历日期，按客观情况记录，不算输入失败。另记一条现象：生日表单不记年份（弹框提示「忽略年份时，无法计算公历生日」），切农历时公历的 12月4日 被按数值直译成 腊月初四（不是等价换算）；提醒/纪念日带年份，换算正确（12月4日=十月廿六）"
+  - expect_id: 3
+    status: "PASS"
+    actual: "三条农历事件均点 rid=save_view「完成」后返回 toast=保存成功 且自动退回主界面 com.zui.calendar.AllInOneActivity：G47提醒（农历十月廿七 周六 13:34，对应公历 2026-12-05）、G47生日（农历冬月初五，不记年份）、G47纪念日（农历2026年冬月廿七 周一，当前帧=保存后主界面，toast 已抓到）。三次保存均无报错弹窗、无卡住、无崩溃"
+    note: ""
+  - expect_id: 4
+    status: "PASS"
+    actual: "纵览表(主页 iv_more→纵览，feature.agenda.NewBuildList)按分类过滤 3/3 找到并成功进入详情页，农历信息原样回显（当前帧=纪念日详情）：①提醒分类→「2026年 12月5日（十月廿七）周六 13:34 G47提醒」，点进 ReminderInfoActivity 显示「G47提醒 / 2026年十月廿七 周六13:34 / 提醒:任务发生时 / 不重复」；②生日分类→「2026年 12月13日（冬月初五）周日 G47生日」，点进 BirthdayDetailActivity 显示「G47生日 / 农历生日: 冬月初五 / 提醒:任务发生当天 / 距离农历生日还有9天」；③纪念日分类→需点底部 rid=bottom_layout「加载2027年事件」才出现（冬月廿七落在公历2027年），显示「2027年 1月4日（冬月廿七）周一 G47纪念日」，点进 RememberInfoActivity 显示「G47纪念日 / 每年冬月廿七 09:00 / 提醒:任务发生当天 / 31天后」，同一年还列出下次农历年重复项「2027年11月24日（十月廿七）」。纵览表日期表头带农历，与所选农历日期逐条吻合；返回均正确落回纵览表且分类选中态保持，无白屏无崩溃"
+    note: "详情页/纵览表回显的农历（十月廿七、冬月初五、冬月廿七）与新建时所选完全一致；提醒按农历保存后仍以公历日期 2026-12-05 落到当天列表，未勾选按农历年重复"
 start_from: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
 steps:
   - n: 1
-    why: 用例47 步骤2：重开弹框核对农历值/开关是否保持
+    why: 打开提醒「时间」选择弹框（含农历开关）
     via: rid=eventTimeLayout
     expect: rid=button_divider2
     in_page: true
   - n: 2
-    why: 用例47 步骤1：切到生日表单
+    why: 切到生日表单
     via: text=生日
     expect: rid=birthdayEtNotes
     in_page: true
   - n: 3
-    why: 用例47 步骤2：打开生日日期弹框
+    why: 打开生日日期弹框
     via: rid=birthdayLlDate
     expect: rid=button_divider2
     in_page: true
   - n: 4
-    why: 用例47 步骤1：再进新建事件界面（纪念日）
+    why: 再进新建事件页（建农历纪念日）
     via: rid=action_add_all_event
     expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
   - n: 5
-    why: 用例47 步骤1：切到纪念日表单
+    why: 切到纪念日表单
     via: text=纪念日
     expect: rid=rememberEtDescription
     in_page: true
   - n: 6
-    why: 用例47 步骤2：打开纪念日日期弹框
+    why: 打开纪念日日期弹框
     via: rid=rememberLlDate
     expect: rid=button_divider2
     in_page: true
   - n: 7
-    why: 用例47 步骤2：确定农历纪念日日期，看表单回显
-    via: rid=right_button,text=确定
+    why: 确定写回纪念日农历日期
+    via: rid=right_button
     expect: rid=action_menu_view
     in_page: true
   - n: 8
-    why: 用例47 步骤3：保存农历纪念日 47纪念日T4
-    via: rid=save_view,text=完成
+    why: 保存农历纪念日
+    via: rid=save_view
     expect: activity=com.zui.calendar.AllInOneActivity
   - n: 9
-    why: 用例47 步骤4：进入纵览表
+    why: 进入纵览表
     via: text=纵览
     expect: activity=com.zui.calendar.feature.agenda.NewBuildList
   - n: 10
-    why: 用例47 步骤4：点 47提醒T4 进详情页
-    via: rid=title,text=47提醒T4
-    expect: activity=com.zui.calendar.feature.reminder.ReminderInfoActivity
+    why: 纵览表按分类过滤：提醒
+    via: text=提醒
+    expect: rid=bottom_layout
+    in_page: true
   - n: 11
-    why: 用例47 步骤4：返回纵览表
-    via: text=提醒详情
-    expect: activity=com.zui.calendar.feature.agenda.NewBuildList
+    why: 打开 G47提醒 详情页
+    via: rid=click_layout
+    expect: activity=com.zui.calendar.feature.reminder.ReminderInfoActivity
   - n: 12
-    why: 用例47 步骤4：点 47纪念日T4 进详情页
-    via: rid=title,text=47纪念日T4
-    expect: activity=com.zui.calendar.feature.reminder.RememberInfoActivity
+    why: 纵览表按分类过滤：生日
+    via: text=生日
+    expect: rid=todaynull_layout
+    in_page: true
   - n: 13
-    why: 用例47 步骤4：点 47生日T4 进详情页
-    via: rid=title,text=47生日T4
+    why: 打开 G47生日 详情页
+    via: rid=click_layout
     expect: activity=com.zui.calendar.feature.birthday.BirthdayDetailActivity
+  - n: 14
+    why: 打开 G47纪念日 详情页
+    via: rid=click_layout
+    expect: activity=com.zui.calendar.feature.reminder.RememberInfoActivity

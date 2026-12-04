@@ -6,24 +6,31 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_widget_128
-source_run: ce0cb031-3d4d-477b-95de-1d633a26fe97
-last_run: 2026-12-02T19:27:32.346
+source_run: 5542f1cd-d990-4826-9db8-f9d2576ee69a
+last_run: 2026-12-04T16:55:56.300
 verdict: PASS
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
 step_count: 3
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "长按刚添加的桌面「周日历」widget(770,1858)后弹出菜单，全量清单仅1项：rid=system_shortcut/bubble_text=移除，center=(730,1560)，无编辑/应用信息等其他按钮；点「移除」后该widget从桌面消失——移除前 page1 有 desc=周日历 bounds[358,1713,1182,2004]（event14310），移除后同帧全量nodes已无任何周日历节点，其余项（服务与反馈widget、天气2x2、未命名文件夹、应用商店/安全中心/设置/天禧AI/超级文件/服务与反馈图标行、dock含日历图标2364,2368）位置完全未变（event14312）"
+    note: ""
 start_from: activity=com.zui.launcher.drawer.NormalLauncher
 steps:
   - n: 1
-    why: 用例128 步骤1：点击弹出的「移除」标签按钮
-    via: rid=system_shortcut,text=移除
-    expect: rid=accessibility_action_view
+    why: 再次点击添加小部件（前一次点击被吞，与step10→11同现象）
+    via: rid=btn_widgets
+    expect: rid=app_icon
     in_page: true
   - n: 2
-    why: 用例128 收尾：展开日历分组
-    via: rid=app_title,text=日历
-    expect: rid=widgets_table
+    why: 点完成退出编辑态，回到正常桌面
+    via: rid=complete_button
+    expect: rid=hotseat
     in_page: true
   - n: 3
-    why: 用例128 收尾：点完成退出编辑态
-    via: rid=complete_button
-    expect: rid=active_icon_container
+    why: 点击弹出菜单的「移除」标签按钮（用例128步骤1）
+    via: rid=system_shortcut,text=移除
+    expect: rid=accessibility_action_view
     in_page: true

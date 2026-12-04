@@ -284,23 +284,32 @@ T = TypeVar("T")
 
 
 def current_record_dir() -> Path | None:
-    """本次运行属于哪个 run_history 目录？
+    """本次运行属于哪个 `run_history/<uuid>` 目录。
 
-    两个来源，环境变量优先：
+    两条来源，都是"会话说了算"，磁盘上**没有**"当前指针"这种东西：
 
-      ① `ANDROID_TEST_RECORD` —— 同一个进程内（session.py 内部）传播快
-      ② `run_history/.current` 磁盘指针 —— 跨进程用这个
+      ① `ANDROID_TEST_RECORD` —— 同一进程内传播（`session.py start` 自己设，
+         以及设备工具带 `--handle` 时由 `common.apply_handle` 设）。
+      ② 由会话号回库查 `sessions.run_id` —— 一次运行的目录**只有库知道**，
+         指针是从库派生的，不是存在磁盘上任人覆盖/删除的。
 
-    ⚠️ 为什么必须有两个：observe/act 是独立进程，环境变量传不过去。
-       只靠 ① 的话，一次运行的产物会散在 run_history/<uuid>/ 和
-       storage/evidence/ 两处。
+    都没有 → None（调用方自己决定落哪儿，工具层的设备调用早在 guard 那关就
+    被"没有活跃会话"拒了，正常走不到这一步）。
     """
     raw = (os.environ.get("ANDROID_TEST_RECORD") or "").strip()
     if raw:
         p = Path(raw).resolve()
         if p.is_dir():
             return p
-    return _pinned_record()
+    # 延迟导入：db.py 顶层就 import 了本模块，反向在模块级导入会成环。
+    try:
+        from db import current_session, get_db, run_dir_path
+        sid = current_session()
+        if sid is None:
+            return None
+        return run_dir_path((get_db().get_session(sid) or {}).get("run_id"))
+    except Exception:  # noqa: BLE001 —— 查不到就当没有归属，不拿异常当控制流
+        return None
 
 
 def new_record_dir() -> Path:
@@ -503,134 +512,6 @@ def resolve_shell_exe() -> dict:
         return {"path": str(chosen), "kind": "pwsh7", "version": "7", "slow": False, "advice": ""}
     # PATH 里命中的 pwsh.exe —— Store 版走这条（WindowsApps 下的 alias）
     return {"path": str(chosen), "kind": "pwsh7-path", "version": "7", "slow": False, "advice": ""}
-
-
-# ══════════════════════════════════════════════════════════════════════
-# "当前运行目录" 的磁盘指针
-# ══════════════════════════════════════════════════════════════════════
-#
-# ⚠️ 环境变量不够用。observe.py / act.py 是**独立进程**，
-#    session.py 在自己进程里设的 ANDROID_TEST_RECORD 传不过去。
-#    只靠环境变量的话，session start 建出 run_history/<uuid>/ 之后，
-#    紧接着的 observe 拿不到，又落回 storage/evidence/ —— 一次运行的东西散在两处。
-#
-#    所以除了环境变量，还要写一个磁盘指针 `run_history/.current`，
-#    后续进程启动时读它。
-
-_CURRENT_POINTER = RECORD_DIR / ".current"
-# 上一次已收尾的运行目录。finish 时由 unpin_record() 写入，
-# 供收尾之后还要查那一段运行的显式用法定位到正确的库。
-_LAST_POINTER = RECORD_DIR / ".last"
-
-
-def pin_record(d: Path) -> None:
-    """把"当前运行目录"写进磁盘，供后续独立进程读取。"""
-    d = Path(d).resolve()
-    d.mkdir(parents=True, exist_ok=True)
-    _CURRENT_POINTER.parent.mkdir(parents=True, exist_ok=True)
-    _CURRENT_POINTER.write_text(str(d), encoding="utf-8")
-    os.environ["ANDROID_TEST_RECORD"] = str(d)
-
-
-def _same_dir(a: Path | str, b: Path | str) -> bool:
-    """两个路径是否指向同一个目录。
-
-    用 `os.path.normcase` + `resolve(strict=False)` 做字符串比较，**不走 stat**：
-    指针只存路径字符串，同名目录被删了重建也该算同一个（否则 unpin 会漏删）。
-    `normcase` 是 Windows 必需 —— `D:\\X` 与 `d:\\x` 是同一目录，直接比字符串会不等。
-    """
-    def norm(p: Path | str) -> str:
-        try:
-            return os.path.normcase(os.path.abspath(Path(p)))
-        except (OSError, ValueError):
-            return os.path.normcase(str(p))
-
-    return norm(a) == norm(b)
-
-
-def unpin_record(owner: Path | str | None = None) -> bool:
-    """会话结束后清掉指针（不然下一次会误接到旧目录）。返回是否真的清了。
-
-    ★ **同时留下 `.last` 存档。**
-
-      为什么：finish 之后 `.current` 就没了，而收尾之后仍可能有独立进程
-      要回头查「刚才那一段运行」（复盘、补记、统计）。没有 `.last` 就
-      只能靠时间戳猜是哪一次运行。
-
-      `.last` 只是"上一段运行在哪"，不参与任何默认路径计算
-      （否则又会污染下一次运行），只有显式点名要它时才读。
-
-    ⚠️ **必须带 `owner`，这是数据完整性要求**（真事故 2026-11-25）：
-      不校验归属的 unlink 会让 B 会话把 A 会话的指针删掉 —— 而 A 还活着。
-      后果不是报错，是**静默串台**：A 的下一次 observe 走 `_pinned_record()`
-      拿到 None，证据落到 `storage/evidence/_orphan/`，而 `current_session()`
-      仍指向 A（活会话）。真库已积压 `_orphan/` 10 个目录、
-      `orphan_evidence.log` 31 行。
-
-      `owner` 是本会话**自己的**运行目录。不匹配就什么都不做（返回 False）：
-      指针已被别人接管，删掉等于替别人收尾。
-      `owner=None` 是兼容旧调用方的**无校验**模式，新代码不要用。
-    """
-    removed = False
-    try:
-        txt = ""
-        try:
-            txt = _CURRENT_POINTER.read_text(encoding="utf-8-sig").strip()
-        except (OSError, UnicodeDecodeError):
-            txt = ""
-        # 归属校验：指针不是我的，就不碰（也**不写 .last** —— 那段运行还没收尾）
-        if owner is not None and txt and not _same_dir(txt, owner):
-            os.environ.pop("ANDROID_TEST_RECORD", None)
-            return False
-        try:
-            # 先存档，再删指针 —— 顺序反了就丢信息
-            if txt:
-                _LAST_POINTER.write_text(txt, encoding="utf-8")
-        except OSError:
-            pass
-        if _CURRENT_POINTER.exists():
-            _CURRENT_POINTER.unlink(missing_ok=True)
-            removed = True
-    except OSError:
-        pass
-    os.environ.pop("ANDROID_TEST_RECORD", None)
-    return removed
-
-
-def last_record_dir() -> Path | None:
-    """上一次已收尾的运行目录（`.last`）。给收尾之后还要回查的显式用法。
-
-    ⚠️ 读的时候用 `utf-8-sig`：PowerShell 的 `Set-Content -Encoding utf8`
-    会写 BOM，带 BOM 的路径字符串拼不出有效目录，`Path()` 会静默失败。
-    （2026-10-28 实测踩过一次 —— 手工修指针时用 Set-Content 覆盖了文件，
-     之后读 `.last` 就找不到上一次的库了。）
-    """
-    try:
-        txt = _LAST_POINTER.read_text(encoding="utf-8-sig").strip()
-    except (OSError, UnicodeDecodeError):
-        return None
-    if not txt:
-        return None
-    p = Path(txt).resolve()
-    # ★ 2026-11-26：判据原来是 `(p / "db.sqlite3").is_file()`。库在单库化
-    #   之后搬到了 `storage/test.db`，每个运行目录里根本没有 db.sqlite3 了
-    #   —— 于是这个函数**恒返回 None**，等于功能静默失效（实测 298 个运行
-    #   目录，没有一个含 db.sqlite3）。改成和 `_pinned_record()` 同一口径：
-    #   目录还在就算数。`.last` 是 `unpin_record()` 在删 `.current` **之前**
-    #   写的，所以它本来就该指向「上一次已收尾的那个运行目录」。
-    return p if p.is_dir() else None
-
-
-def _pinned_record() -> Path | None:
-    try:
-        # utf-8-sig 同 last_record_dir()：防外部工具写 BOM 后路径解析失败
-        txt = _CURRENT_POINTER.read_text(encoding="utf-8-sig").strip()
-    except (OSError, UnicodeDecodeError):
-        return None
-    if not txt:
-        return None
-    p = Path(txt).resolve()
-    return p if p.is_dir() else None
 
 
 @contextmanager

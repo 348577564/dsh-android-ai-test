@@ -6,13 +6,38 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_重要日倒数_08
-source_run: 57fdc23e-b6dd-4b09-8180-358130811a14
-last_run: 2026-12-01T18:53:26.726
-verdict: PASS
-step_count: 1
+source_run: 72352f6d-dcc5-4b85-a069-0aa146d886a4
+last_run: 2026-12-04T16:45:22.024
+verdict: FAIL
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 3
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "选中日12-01(top_button_day=1日)时，rid=important_day_item_container 内同时可见且仅有5条：大雪 12月7日周一 6天 / 南京大屠杀死难者国家公祭日 12月13日周日 12天 / 冬至 12月22日周二 21天 / 一九 12月22日周二 21天 / 平安夜 12月24日周四 23天。由近至远 6<12<21=21<23，天数均=目标日-选中日(12-01)无差一。同日12-22两条的类别由详情图OCR取证：冬至=\"二十四节气中最早制订出的一个\"(二十四节气)；一九=\"从冬至之日起，进入数九…第一个九天叫一九\"(冬至衍生时令，非法定节假日、非纪念日)，节气与其相邻排列未见违反 法定节假日>传统/纪念日>二十四节气。预置2(同优先级不同发生日期)成立：同为节气的大雪12-07与冬至12-22。"
+    note: ""
+  - expect_id: 2
+    status: "FAIL"
+    actual: "倒数列表不可纵向滚动，超出首屏的条目无法通过滚动查看。在12-01(模块5条、eventList无scrollable标志、bounds[1987,327,3612,1885]恰好包住内容)的模块区内手指纵向上滑2次：①(2799,1650)->(2799,750)400ms ②(2799,1780)->(2799,430)250ms，前后两帧dump完全一致——5条条目(大雪6/公祭日12/冬至21/一九21/平安夜23)的title/date_tv/remain_days与bounds逐项相同，important_day_item_container bounds[1996,707,3603,1802]未变(高度=5行×219px，结构上无第6行可滚)，下方stylus_view[1891,1885,3708,2560]为空。被5条上限挤出的圣诞节(12-25)、二九(12-31)在本月确实存在但滑不出来：对照组把选中日推到12-24(该日日程撑满使eventList scrollable=true)，滚动外层列表后模块内出现且仅出现 圣诞节 12月25日周五 1天、二九 12月31日周四 7天(天数=目标日-12-24)，证明它们是\"换选中日的滑动窗口\"进入的、不是滚动可得。后半句「不与外部页面误滑冲突」实测符合：两次滑动后选中日仍为1日、月份仍为12月、无翻页无联动。"
+    note: ""
+  - expect_id: 3
+    status: "BLOCKED"
+    actual: "本条验证未发生，被预期2挡住：倒数列表在该预置状态下根本没有滚动位移，\"滑动至列表末尾并返回首部\"没有对象可验。回到选中日12-01(模块5条首屏)后，再沿返回首部方向下滑1次(2799,800)->(2799,1700)400ms，dump 与滑动前逐条一致(大雪816/公祭日1035/冬至1254/一九1473/平安夜1692，行心y全部未变)，eventList 仍无 scrollable 标志——列表既滚不到末尾也无需回首部，故\"条目连续、无重复丢失、回滚流畅\"无从判定。不计为第二条缺陷(与预期2同一根因：模块为每月5条封顶的滑动窗口、非可滚动列表)。"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 预期1：查「一九」的类型标注，判同一天优先级排序
-    via: rid=important_day_item_container
+    why: 08步骤1：选择月初日期12-01查看模块首屏
+    via: text=月格第1行周二列
+    expect: rid=important_day_item_container
+    in_page: true
+  - n: 2
+    why: 08预期1取证：读"一九"的类别（判断12-22同日内冬至/一九的优先级次序）
+    via: rid=important_day_item_container>y=1473
     expect: activity=com.zui.calendar.feature.festival.FestivalActivity
+  - n: 3
+    why: 对照组：把选中日推到12-24，确认圣诞节/二九是换选中日才出现的（非滚动可得）
+    via: text=月格第4行周四列
+    expect: rid=agenda_item_text_container
+    in_page: true

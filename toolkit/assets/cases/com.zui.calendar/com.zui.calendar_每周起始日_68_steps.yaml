@@ -6,26 +6,49 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_每周起始日_68
-source_run: 99e19682-66c3-41fd-830c-50aa03ce136b
-last_run: 2026-12-02T18:36:04.848
+source_run: e167c863-dd40-4923-bbf1-bf93cb25403a
+last_run: 2026-12-04T12:09:07.674
 verdict: PASS
-step_count: 4
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 6
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "首页（AllInOneActivity，日历已打开）菜单点 text=设置 后跳转设置界面：activity=com.zui.calendar.settings.GeneralSettingsActivity（检查点命中），页面标题文字「设置」，列表含 联想账号/日历分类/显示账户/日历内容显示/每周起始日/抢火车票设置/提醒设置，左上角有「关闭」。本帧同时读到原值：每周起始日=星期一（跑完须还原为星期一）"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "设置→每周起始日(WeekStartDayActivity，选项：语言区域的默认设置/星期六/星期日/星期一)→点 rid=start_monday「星期一」→关闭回设置页(每周起始日=星期一)→关回首页。月视图：星期表头从左到右为「一 二 三 四 五 六 日」，第一列为「一」，12月最左列首格是 30 号（2026-11-30 正是周一）；年视图(YearActivity 2026)：1 月卡片表头同样「一 二 三 四 五 六 日」，数字 1 落在第 4 列（2026-01-01 是周四，与周一起始一致）。两处每周起始日均为周一，符合预期。备注：原值本身就是星期一（周一选项与进入前状态相同，验的是视图实际排布）"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "在 WeekStartDayActivity 点 rid=start_sunday「星期日」→ 关闭回设置页，「每周起始日」行值已由 星期一 变 星期日（持久化生效）→ 关回首页。月视图：视图树表头文字顺序由改前的「一二三四五六日」变为「日一二三四五六」，视觉核对首列为「日」，且 12/1 落在第 3 列（12月1日为周二，周日起始下应为第3列，吻合）。年视图(2026)：对 1 月卡片做带坐标 OCR，表头行自左向右为 日(222)、一(278)、二(343)、三/四/五/六(354~625)，首个整周行「4~10」中 4 号落在 x=218 与「日」列 x=222 对齐（2026-01-04 正是周日）→ 年视图起始列同为周日。月视图与年视图每周起始日均变为周日，符合预期"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 进设置页改周日
-    via: text=设置
-    expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
+    why: 步骤3：年视图复查周日起始
+    via: text=年视图
+    expect: activity=com.zui.calendar.home.month.YearActivity
   - n: 2
-    why: 进每周起始日页
-    via: text=每周起始日
-    expect: activity=com.zui.calendar.settings.display.WeekStartDayActivity
-  - n: 3
-    why: 开菜单切年视图
+    why: 还原：打开菜单进设置
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
+  - n: 3
+    why: 还原：进设置页
+    via: text=设置
+    expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
   - n: 4
-    why: 切年视图看周日起始
-    via: text=年视图
-    expect: activity=com.zui.calendar.home.month.YearActivity
+    why: 还原：进每周起始日页
+    via: text=每周起始日
+    expect: activity=com.zui.calendar.settings.display.WeekStartDayActivity
+  - n: 5
+    why: 还原后回设置页核对值
+    via: text=关闭
+    expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
+  - n: 6
+    why: 还原核对完毕，关闭设置回首页
+    via: text=关闭
+    expect: activity=com.zui.calendar.AllInOneActivity

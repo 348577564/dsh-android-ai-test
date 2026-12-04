@@ -6,80 +6,81 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_空课表新建课程_182
-source_run: c7036ac2-edaa-4af1-869c-6c0ce002cf17
-last_run: 2026-12-02T19:10:32.106
-verdict: PASS
-step_count: 16
+source_run: a7dd5fb2-a1cc-4dfd-83eb-ba08cd9e6f21
+last_run: 2026-12-04T14:42:33.745
+verdict: FAIL
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 10
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "空课程表（176 留下的 空课表T176，0 门课）上点空白小节走完了「两下」：第一下 (698,734)=周一第1节 → 该格变高亮、格内出现加号（android_vision 三连答：高亮格=周一第1节 / 高亮格内加号=有 / 其它未选中格加号=没有；evidence case182/step09_cell_tap1/），activity 仍是 TimetableActivity、树无变化；第二下 (698,734) 点同一格（即格内加号）→ 弹出新建课程编辑弹窗 activity=com.zui.calendar.feature.timetable.course.EditCourseActivity，标题 text=新建课程，四周能看到被压暗的课程表（浮层弹窗），预置值随点的格子：上课时间=第1节、上课周数=第1-20周。前提同步确认：周末有课开关在 编辑课程表 页（rid=switch_weekend_classes,3588,1331）为关闭（vision：滑块在左、轨道灰），周视图也只有周一~周五五列；学期总周数=20周。"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "新建课程弹窗内可调整字段逐项对上（全量 dump=evidence/case182/step11_dlg_full/dump.xml，26 节点）：① label text=课程名称 (1164,562) + rid=etCourseName 框内提示文字逐字为「必填」(2016,563) → 课程名称显示（必填）✓；② label text=教室 (1116,736) + rid=etClassroom 提示「非必填」(1968,737) ✓；③ label text=备注（如老师）(1236,910) + rid=etTeacher 提示「非必填」(2088,911) → 备注（如老师）显示（非必填）✓；④ 上课时间 rid=llCourseTime 行 (1920,1106) 回显 rid=tvCourseTime=「第1节」，⑤ 上课周数 rid=llCourseWeeks (1920,1305) 回显 rid=tvCourseWeeks=「第1-20周」，⑥ 课程背景色 rid=llCourseColor (1920,1504) 带 rid=viewColorIndicator 色块 —— 三行都是 clickable=true，可编辑（后续步骤3/4/5 逐一点开实测）。另有一行用例未列的 rid=llCourseMaterial=「添加教材」(1920,1703) + viewMaterialNewDot 红点 + ivMaterialArrow；弹框右上 rid=save_view 文案是「完成」(2766,398)，左上 desc=关闭。"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "步骤3「点击上课时间」→ 弹框（Canvas 绘制，树里只有 rid=button2=取消(1619,1728) / rid=button1=确定(2220,1728)），标题 texts 逐字为「1到1节」，与当前行回显 rid=tvCourseTime=第1节 一致。范围=1～12 到 1～12：android_read OCR 弹框中部区域，左右两列（左列中心 x≈1656、右列 x≈2181）各自读到同一串 11 / 12 / 1 / 2 / 3（y=1108/1216/1321高亮/1432/1540），即两列都是 1~12 且 12 与 1 相邻（首尾环绕），无 0、无 13。自由选择实测：① 点右列高亮下一格 (2181,1432) → 标题变「1到2节」（只动结束节）；② 点左列高亮下一格 (1656,1432) → 标题变「2到2节」（只动开始节；开始节被拨到比结束节大时结束节自动跟随，不会出现 3到1 这类倒挂）；③ 点确定 → 主弹框该行回显由「第1节」变为「第2节」= 选择被应用；④ 再次点开 → 标题回显「2到2节」（记住已选值）→ 左列上拨 (1654,1216) → 「1到2节」→ 右列上拨 (2181,1216) → 「1到1节」→ 确定 → 行回显「第1节」（为步骤6 的第一节 8:00-8:50 复位）。结论：起、止两个滚轮各自都能在 1~12 节里选，符合「x到x节（1～12到1～12节自由选择）」。"
+    note: ""
+  - expect_id: 5
+    status: "PASS"
+    actual: "课程背景色弹框 texts=课程背景色；色块数=10（两种方法互证：dump 中恰好 10 个无文字可点节点，第一行 y=1190 x=1464/1692/1920/2148/2376 + 第二行 y=1418 同 x；android_vision 独立计数=10，分2行每行5个）；默认选中第一行第一个（蓝色，深蓝描边）；本次改选第二行第一个 → 点『完成』(rid=button1) 后主弹框 viewColorIndicator(2989,1567) 回显=绿色（android_vision 单色名回答『绿色』），切换成功。按提醒只判『10 色任选其一可切换 + 回显』，颜色顺序与默认色不作判定。"
+    note: ""
+  - expect_id: 4
+    status: "PASS"
+    actual: "点 llCourseWeeks → 弹框 texts=上课周数，六个子断言：①默认选中全部：全部 selected=true 且 1~20 周全部 selected=true（学期总周数=20，故列表就是 1~20）；②顶部 3 个单选项：全部(1492,881)/单周(1777,881)/双周(2062,881)——实际文案是『单周/双周』，用例原文写『单选/双选』，属文案差异；③1~N 周多选可自由勾选：点 1/3/5 逐个生效；注意列表只到 20（=课程表学期总周数），不是恒为 24，原文亦写明『根据课程表周数』；④混合组合自动清空顶部单选：单周→{1,3,5,7,9,11,13,15,17,19}selected=true，再点2周→{1,2,3,5,…,19} 时 全部/单周/双周 三者均无 selected=true ✓；⑤一个周都不选点确定：『全部』为开关（点一次全选、点第二次全不选，所有 selected 消失），点确定 → toast『请选择上课周数』逐字一致（act toast 字段 + android_read OCR 1920,2083 双证），附带事实：该次确定后弹框自身也关闭了（与『toast 后应留在弹框』略有出入，改动未落库）；⑥确定→ 勾 {1,3,5} 点『完成』(按钮实名为完成，非『确定』) → 行回显『第1，3，5周』，保存课程后 toast『课程添加成功』，把显示周切到第1周（标题栏『切换课表/课程周数』）后课程『高等数学T182』出现在 周一第1节 rid=curriculum_card_view(698,728)；取消分支另测：改成单周后点取消 → 弹框关闭、行回显仍为『第1-20周』未落库 ✓。"
+    note: ""
+  - expect_id: 6
+    status: "FAIL"
+    actual: "步骤6 实测：课程A=高等数学T182（周一第1节，第1，3，5周）已建成功后，在周二第1节再建课程B=大学英语T182，进 B 的『上课周数』弹框（evidence/case182/step47_Bweeks/）：① 1~20 周全部 selected=true（含 1/3/5），无任何节点带 off/禁用属性；② android_vision 逐项比对 1/2/3/4/5/6 六格外观：完全一致，蓝色选中态，1/3/5 没有置灰、没有不可用样式；③ 直接点第1周、第3周均可切换勾选（step49/step50 selected 变化）——不是『点击无效』；④ 全程无冲突提示/toast；⑤ 用第1，3周保存课程B → toast『课程添加成功』，B 正常出现在 周二第1节（step53_saveB/）。结论：不存在用例要求的『新创建的课程周数不可选1，3，5周』这一周数冲突约束，故判 FAIL。备注：周一第1节已被A占用，再点该格只会进A的编辑弹框，无法在同一格建第二门课，所以第二门『第一节』只能落在其它天的第1节；时间(节次)冲突是另一套机制，本次未触发。"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 打开更多菜单（侧栏）找课程表入口
+    why: 打开更多菜单进课程表
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
   - n: 2
-    why: 进入课程表页，再进课程表管理列表
+    why: 进入课程表页（空课表T176）
     via: text=课程表
     expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
   - n: 3
-    why: 进课程表管理列表，新建 182b 空表
+    why: 去课程表列表，确认「周末有课」开关状态（前提）
     via: rid=action_curriculum_table_settings
     expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
   - n: 4
-    why: 打开新建课程表表单
-    via: rid=action_add_schedule
-    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
-  - n: 5
-    why: 保存 182b 空课程表（周末有课=关，总周数20）
-    via: rid=save_view
-    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
-  - n: 6
-    why: 点中 182b 卡片行，找「设为当前」按钮
-    via: text=182b空表_1202
-    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
-  - n: 7
-    why: 打开 182b 行的设置面板，找「设为当前」
+    why: 进基本信息页读「周末是否有课」开关
     via: rid=tv_schedule_info
     expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
-  - n: 8
-    why: 进多选态
-    via: rid=action_schedule
-    expect: rid=bottom_bar
-    in_page: true
-  - n: 9
-    why: 把 182b 设为当前课程表
-    via: rid=btn_set_default
-    expect: rid=message
-    in_page: true
-  - n: 10
-    why: 步骤3：点上课时间，打开节次选择弹框
+  - n: 5
+    why: 改回第1节（步骤6 要 8:00-8:50 的第一节）
     via: rid=llCourseTime
     expect: rid=npTitle
     in_page: true
-  - n: 11
-    why: 步骤5：打开课程背景色选择
+  - n: 6
+    why: 步骤5：点击课程背景色，独立数色块并切换
     via: rid=llCourseColor
     expect: rid=alertTitle
     in_page: true
-  - n: 12
-    why: 顶栏完成，保存课程1
-    via: rid=btn_finish
-    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
-  - n: 13
-    why: 探一下能否直接跳周（验证第1/3/5周显示）
-    via: rid=tv_date_range
+  - n: 7
+    why: 切到第1周，让第1，3，5周的课程显示出来（当前第14周不显示非本周课）
+    via: rid=toolbar_title
     expect: rid=dialog_title
     in_page: true
-  - n: 14
-    why: 步骤6：再次创建第一节课程——点已占用的同一小节
-    via: rid=curriculum_card_view
-    expect: activity=com.zui.calendar.feature.timetable.course.CourseListActivity
-  - n: 15
-    why: 点添加，进入同节次新建课程表单
-    via: text=添加
+  - n: 8
+    why: 第二次点同格 → 打开课程B的新建课程弹框
+    via: 坐标=周二第1节格内加号
     expect: activity=com.zui.calendar.feature.timetable.course.EditCourseActivity
-  - n: 16
-    why: 打开第二门课的周数弹框，看 1/3/5 禁用形态
+  - n: 9
+    why: 步骤6核心：看课程B的周数选择里 1/3/5 是否被占用不可选
     via: rid=llCourseWeeks
     expect: rid=dialog_title
     in_page: true
+  - n: 10
+    why: 保存课程B（周二第1节，第1，3周）观察是否有周数冲突拦截
+    via: text=完成
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity

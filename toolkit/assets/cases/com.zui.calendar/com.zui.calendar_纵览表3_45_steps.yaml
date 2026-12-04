@@ -6,28 +6,56 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_纵览表3_45
-source_run: 62ea7f5f-4c02-4358-8700-bf7ed13f3b0a
-last_run: 2026-12-02T17:18:07.852
+source_run: 037955f7-ea77-4140-bb8e-1378cd9417e7
+last_run: 2026-12-04T12:19:37.415
 verdict: PASS
-step_count: 4
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 5
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "首页 rid=iv_more → 菜单「纵览」后 activity=com.zui.calendar.feature.agenda.NewBuildList，标题 backtext=「纵览」，左侧 rid=tabList 分类（全部selected/提醒/日程/课程/倒数日/生日/纪念日/出行/钉钉/飞书/腾讯会议），右侧 rid=agendaRv 正常列出已有事件分组（2026年12月4日周五 11:35 c112恢复预置提醒、12:12–13:12 超长标题日程、12月7日 大雪…）。日历打开为纵览表界面，符合预期1。"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "步骤2：纵览表页 rid=iv_more → 菜单「搜索」后，搜索框已打开（rid=searchEditText 占位符「搜索」+ rid=cancel「取消」出现在顶部 rid=content 内），并且键盘随即弹出 —— 打开搜索框后的 noFilter 全量树里存在输入法窗口节点 com.github.uiautomator:id/keyboard（bounds [0,2390,3840,2515]，即 IME 窗口已显示），无需再点输入框。说明：本机输入法为测试注入用的 AdbKeyboard，其窗口只有约125px 高的输入条，不渲染常规 QWERTY 画面，因此键盘弹出/收回一律以该 IME 窗口节点在 noFilter 全量树中的出现/消失为准。预期2 成立。"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "步骤3：搜索框先输入「日历标题超长9」——rid=searchEditText text=日历标题超长9，结果区只有空态文案「没有搜索结果」；随后按键盘删除键（KEYCODE_DEL 67）一次，rid=searchEditText text 立刻变成「日历标题超长」（内容可被删除），同一帧搜索框下方结果区同步刷新为命中内容：出现 1 条 rid=click_layout，标题=「日历标题超长显示验证事件标题共五十字用于检查月视图与纵览表以及事件详情页里标题截断与完整显示是否正确」，日期时间 2026年12月4日 12:12 / 13:12。即删除一次后结果列表内容由「没有搜索结果」变为命中该条事件，匹配结果随删除及时更新，符合预期3（按派发口径不判刷新耗时）。"
+    note: ""
+  - expect_id: 4
+    status: "PASS"
+    actual: "步骤4：搜索框内有文字「日历标题超长」时点其后出现的清除按钮（rid=imageButtonClear，位于 rid=cancel「取消」左侧，二者是不同控件），rid=searchEditText 的 text 立刻回到占位符「搜索」（内容被清空），imageButtonClear 随之消失；下方结果区由单条命中恢复成纵览表首界面：左侧 rid=tabList 分类列（全部selected/提醒/日程/课程/倒数日/生日/纪念日/出行/钉钉/飞书/腾讯会议）回来，右侧 rid=agendaRv 恢复按日期分组的完整列表（2026年12月4日周五 11:35 c112恢复预置提醒、12:12/13:12 超长标题日程、12月7日 大雪、12月13日 国家大屠杀死难者国家公祭日、12月22日 一九），与搜索前一致。如实记录两点：清空后顶部搜索输入行（searchEditText+cancel）仍保留、并未退出搜索模式（退出是步骤5 取消按钮的职责）；清空后 noFilter 全量树里输入法窗口 com.github.uiautomator:id/keyboard 已不再出现（点×后键盘收起）。"
+    note: ""
+  - expect_id: 5
+    status: "PASS"
+    actual: "步骤5：搜索框内有内容「c112」（结果区命中1条 c112恢复预置提醒 2026年12月4日 11:35）且键盘处于弹出态（点搜索框后的 noFilter 全量树里有输入法窗口节点 com.github.uiautomator:id/keyboard bounds[0,2390,3840,2515]，见 step13 帧），点击搜索框右侧 rid=cancel「取消」后：①搜索框消失 —— 全量树里 searchEditText、imageButtonClear、cancel 都不再存在；②键盘消失 —— com.github.uiautomator:id/keyboard 输入法窗口节点在取消后的 noFilter 全量树中不存在；③退出搜索模式返回纵览表首界面 —— 顶部恢复 rid=toolbar（rid=backtext + rid=toolbar_title「纵览」+ rid=action_menu_view 内 new_build_action_today、iv_more），左侧 rid=tabList 分类（全部selected…）与右侧 rid=agendaRv 完整分组列表原样回来（12月4日 11:35 c112恢复预置提醒、12:12/13:12 超长标题日程、12月7日 大雪、12月13日 公祭日、12月22日 一九）。预期5 成立。补充客观事实：输入法为测试注入用 AdbKeyboard（仅约125px 输入条，不渲染常规键盘），其窗口在文本被清除或注入后会自行隐藏，需再次点击输入框才重新出现。"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 菜单选择纵览表
+    why: 用例45步骤1：菜单选纵览表
     via: text=纵览
     expect: activity=com.zui.calendar.feature.agenda.NewBuildList
   - n: 2
-    why: 点击搜索按钮打开搜索框
+    why: 用例45步骤2：点击搜索按钮打开搜索框
     via: text=搜索
     expect: rid=agendaRefreshView
     in_page: true
   - n: 3
-    why: 点击搜索框后边的 × 清除按钮，观察是否清空并返回纵览表首界面
+    why: 用例45步骤4：搜索框有文字时点击后面的'×'清除按钮
     via: rid=imageButtonClear
     expect: rid=agendaRefreshView
     in_page: true
   - n: 4
-    why: 输入法弹出、搜索框有文字状态下点击取消按钮
+    why: 再点一次搜索框，尝试让输入法窗口重新显示（为步骤5 键盘消失取证）
+    via: rid=searchEditText
+    expect: rid=insertion_handle
+    in_page: true
+  - n: 5
+    why: 用例45步骤5：搜索框有内容且键盘弹出时点击取消按钮
     via: rid=cancel
     expect: rid=action_menu_view
     in_page: true

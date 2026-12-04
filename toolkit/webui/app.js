@@ -63,13 +63,12 @@ const reversalChip = s => (s && s.status === "PASS" && s.reversal_from)
 // 会话级异常标注（sessions.anomalies，finish 落库时由 tools/session.py _compute_anomalies
 // 聚合）。结论四档不动，这层只是过程红旗；前端只展示、不自算。
 const ANOM_LABEL = { crash: "跑中崩溃", verdict_flip: "结论翻转", ack_override: "人工放行闸门",
-  orphan_evidence: "孤儿证据", llm_error: "视觉模型失败", tool_retry: "失败重试" };
+  llm_error: "视觉模型失败", tool_retry: "失败重试" };
 const anomLines = s => ((s && s.anomalies) || []).map(a => {
   const t = ANOM_LABEL[a.type] || a.type || "异常";
   if (a.type === "crash") return `${t} ×${a.n}${(a.procs || []).length ? `（${a.procs.join("、")}）` : ""}`;
   if (a.type === "verdict_flip") return `${t}：上次 ${a.from}${a.from_version ? `（${a.from_version}）` : ""} → 本次 ${a.to}${a.to_version ? `（${a.to_version}）` : ""}［基准:${a.baseline === "steps_yaml" ? "steps.yaml" : "库"}］`;
   if (a.type === "ack_override") return `${t}：${(a.gates || []).join("/")}`;
-  if (a.type === "orphan_evidence") return `${t} ×${a.n}`;
   if (a.type === "llm_error") return `${t} ×${a.n}${a.detail ? `：${a.detail}` : ""}`;
   if (a.type === "tool_retry") return `${t} ×${a.n}${(a.tools || []).length ? `（${a.tools.join("、")}）` : ""}`;
   return t;
@@ -80,7 +79,7 @@ const anomChip = s => ((s && s.anomalies) || []).length
 const hasAnom = s => ((s && s.anomalies) || []).length > 0;
 // 独立「异常」列：短名紧凑展示，鼠标悬停看逐条明细（anomLines 同徽章 tooltip）
 const ANOM_SHORT = { crash: "崩溃", verdict_flip: "翻转", ack_override: "人工放行",
-  orphan_evidence: "孤儿证据", llm_error: "模型挂", tool_retry: "重试" };
+  llm_error: "模型挂", tool_retry: "重试" };
 const anomCell = s => {
   const a = (s && s.anomalies) || [];
   if (!a.length) return `<span class="c-anom"><span class="muted">—</span></span>`;
@@ -529,7 +528,7 @@ async function viewSessions() {
         <button class="stab${recReversalOnly ? " on" : ""}" id="rec-reversal-only"
           title="只看上次 FAIL/BLOCKED、这次 PASS 的翻转记录（这类 PASS 最容易造假）">⚠ 只看反转</button>
         <button class="stab${recAnomOnly ? " on" : ""}" id="rec-anom-only"
-          title="只看带 ⚠ 异常标注的会话（跑中崩溃/结论翻转/人工放行/孤儿证据/模型失败/重试）">⚠ 只看异常</button>
+          title="只看带 ⚠ 异常标注的会话（跑中崩溃/结论翻转/人工放行/模型失败/重试）">⚠ 只看异常</button>
         ${recStatusFilter.length ? `<button class="ghost sm" id="rec-flt-clear" title="清除结论筛选">清除筛选</button>` : ""}
       </div>
       <button class="ghost sm danger rec-batch-del" id="rec-batch-del" disabled

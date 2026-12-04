@@ -6,63 +6,95 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_新建课程表_176
-source_run: 6fa34f82-61ae-4a4b-9741-27711e40d823
-last_run: 2026-12-02T18:44:30.080
+source_run: 2f628962-0144-4439-8f09-464500d65a1f
+last_run: 2026-12-04T14:32:09.459
 verdict: FAIL
-step_count: 12
-start_from: activity=com.zui.calendar.feature.timetable.widget.TimetableGuideActivity
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 13
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "activity=com.zui.calendar.feature.timetable.display.TimetableActivity（由 日历首页 rid=iv_more → 菜单 text=课程表 进入）；页面为课程表周视图：toolbar_title=导入源表T172，rid=tv_date_range=第14周，右上 action_curriculum_table_import(导入课程表)/action_curriculum_table_settings(课程表设置)，格子内有课程 高等数学/大学英语"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity（路径：0课程表 → 课程表引导页 text=还未添加课程表 → rid=btnCreateManually「手动创建课程表」）；页面标题 texts=新建课程表，含 et_schedule_name=课程表名称（必填）/学期开始时间=2026年09月01日/当前周数=第14周/学期总周数=20周/周末是否有课/显示非本周课程/课程时间设置/课程提醒时间=上课前5分钟，右上 rid=save_view=完成 —— 即课程表基本信息编辑页"
+    note: ""
+  - expect_id: 3
+    status: "FAIL"
+    actual: "前半符合：activity=TimetableActivity，toolbar_title=空课表T176（bounds 240,167,607,276），其右侧 rid=tv_date_range 显示「第14周」（bounds 637,191,820,252，就在标题右边）。后半不符：空课程表第一个小节（周一08:00-08:50，cv_empty_content 容器中心 698,734）内**没有加号图标** —— full 视图树（evidence/case176/step19_empty_full/dump.xml，91 节点）里每个格子只有 clickable 容器 + 内层 rid=cv_empty_content，无任何子节点、无 iv_add_hint 之类提示 id；android_vision 逐格问答「第一列第一行有没有加号」= a=没有（对照格第三列第三行=没有）；再问整屏，模型只认出右上角工具栏图标区的加号形状（那是 action_curriculum_table_import 一带的图标，不在小节格内），并明确空白格子里无提示文字/虚线框，为纯空白。⇒ 无法按步骤4「点击第一个小节的加号」操作，后续改点小节格子本体继续。与上次会话224同一结论（同版本 9.1.0.167-2026.11.16-release），非翻转。"
+    note: ""
+  - expect_id: 4
+    status: "FAIL"
+    actual: "点第一个小节（选中后格内出现加号）第二次，进入的是 activity=com.zui.calendar.feature.timetable.course.EditCourseActivity 的「新建课程」浮层弹框（android_vision：四周能看到被压暗的原课程表界面，是弹框不是整页）。三处与预期不符：①「进入空白日历」不成立 —— 没有独立的空白日历页，弹框直接盖在空课程表周视图上；②「顶部标题提示『添加课程』引导」不符 —— 弹框左上标题 texts=新建课程，vision 明确回答「没有『添加课程』这四个字」，空课程表页顶部也只有 toolbar_title=空课表T176 + tv_date_range=第14周，右上仅 导入课程表/课程表设置 两个图标；③「不添加课程，右上角『完成』也可以点击保存空课程表」只半成立 —— 完成按钮存在且不置灰（dump 里无 off，vision 判深色实色可点），但课程名称留空点它（2766,398）→ 截图 OCR 读到 toast「请输入课程名称」(act 返回 toast 字段同值，双证)，弹框未关闭、未保存，回到空课程表也看不到任何保存动作。与上次会话224同结论，非翻转。"
+    note: ""
+  - expect_id: 5
+    status: "PASS"
+    actual: "新建课程弹框（EditCourseActivity）字段逐项核对，全量 dump=evidence/case176/step24_dlg_full/dump.xml，逐字标注：① 课程名称 label(text=课程名称,1164,562)+rid=etCourseName 框内提示文字「必填」→ 必填 ✓；② 教室 label(1116,736)+rid=etClassroom 提示「非必填」✓；③ 备注 label 实际文案「备注（如老师）」+rid=etTeacher 提示「非必填」✓（用例写「备注（非必填，如老师等信息）」，App 把它拆成 label 含如老师 + 提示非必填，语义一致）；④ 上课时间 rid=llCourseTime，回显 tvCourseTime=「第1节」，点开为 Canvas 滚轮弹框，标题 texts=「1到1节」，OCR 读到左右两列（x≈1655 / x≈2181）依次为 11,12,1,2,3、高亮行 y≈1321，即起止两列滚轮、每列 1~12 节且首尾环绕；点左列 (1655,1432) 后标题变「2到2节」→ 第x~x节 可调整 ✓；⑤ 上课周数 rid=llCourseWeeks，回显「第1-20周」，点开是标题 texts=上课周数 的多选弹框：顶部 全部(selected=true)/单周/双周 三个单选项 + 下面 1~20 周网格（20 个节点全部 selected=true）+ 取消(button2,1619,1954)/完成(button1,2220,1954)；本表学期总周数=20 所以只列 1~20、无 21+；上限 24 用另一路探得：编辑课程表页 rid=layout_total_weeks 的「学期总周数」滚轮（Canvas），OCR 连帧显示 …18,19,[20],21,22 → 上拨两格后 …22,23,[24],1,2，高亮停在 24 且 24 的下一格回到 1，即列表就是 1~24、可勾到第24周、不存在第25周 → 「最多24周」成立 ✓（为保住 182 需要 20 周的前置，滚轮只看不存，按取消后学期总周数仍显示 20周）；⑥ 课程背景色 rid=llCourseColor + viewColorIndicator，点开标题 texts=课程背景色 的弹框，色块 10 个 —— 两种方法独立数过：dump 里除取消/完成外正好 10 个无文字可点节点（第一行 5 个 y=1190，第二行 5 个 y=1418），android_vision 回答「第一行5个+第二行5个=10个，当前选中的是第一行第1个蓝色」；点第一行第5个 (2376,1190)→完成 (2220,1747) 后主弹框该行右侧指示器变黄色（vision：黄色，与所选一致）→ 10 种 ✓ 且可切换 ✓。另：弹框还有一行用例未列的 llCourseMaterial=添加教材（用例用词是「字段包括」，多出项不计违规）。"
+    note: ""
+  - expect_id: 6
+    status: "PASS"
+    actual: "两种方式都走了，弹框均关闭且未新增课程。方式①（步骤原文写「取消」，但该弹框上**没有文案为「取消」的按钮**，实际关闭控件是左上角 desc=关闭 的 X，按等价处理）：点 (1092,461) 关闭 → activity 回到 com.zui.calendar.feature.timetable.display.TimetableActivity，37 节点全是空格子、texts 只有周一~周五/日期/节次时间，无课程名 → 弹框关闭、未落库（evidence/case176/step34_close_btn/）。方式②：再点小节格两次（698,734 第一下只是选中并出现加号，第二下打开 EditCourseActivity 新建课程弹框，step49 可见 texts=新建课程…）→ 点弹框以外的压黑空白处 (400,1300)（弹框 bounds x=960~2880）→ 同样回到 TimetableActivity 空课程表，网格仍 0 门课（step50_outside/）。预期6「弹框关闭」两条路径都成立；「取消」这一文案差异属用例原文与实际控件名不一致，已记进 summary 供用例作者核对。"
+    note: ""
+start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 关掉清数据后首次出现的课程表引导临时弹窗
-    via: rid=timetable_guide_button
-    expect: activity=com.zui.calendar.AllInOneActivity
-  - n: 2
-    why: 步骤1：点日历首页右上角更多按钮
+    why: 176步骤1：点右上角更多按钮
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
-  - n: 3
-    why: 步骤1：选择课程表
+  - n: 2
+    why: 176步骤1：更多菜单选择课程表
     via: text=课程表
     expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
+  - n: 3
+    why: 找课程表列表入口：点标题
+    via: rid=toolbar_title
+    expect: rid=dialog_title
+    in_page: true
   - n: 4
-    why: 步骤2：点手动创建课程表
+    why: 点「删除课程表」
+    via: rid=btn_delete
+    expect: rid=message
+    in_page: true
+  - n: 5
+    why: 前提已清成0课程表，找「手动创建课程表」入口
+    via: rid=action_add_schedule
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
+  - n: 6
+    why: 176步骤2：点击「手动创建课程表」
     via: rid=btnCreateManually
     expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
-  - n: 5
-    why: 步骤3：填好必填名称后再点完成，保存并进入空课程表
+  - n: 7
+    why: 176步骤3：点「完成」把信息应用到空课程表
     via: rid=save_view
     expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
-  - n: 6
-    why: 步骤4：第一个小节无加号图标，改点小节格子本身（用例意图=从第一个小节添加课程）
-    via: rid=cv_empty_content
-    expect: rid=iv_add_hint
-    in_page: true
-  - n: 7
-    why: 第2次尝试：再点第一个小节格子（加长稳定等待），确认是否能进入添加课程/编辑表单
-    via: rid=cv_empty_content
-    expect: activity=com.zui.calendar.feature.timetable.course.EditCourseActivity
   - n: 8
-    why: 预期5：核对「上课时间（第x～x节）」选择器形态与可选范围
+    why: 预期5：点开「上课时间」看第x~x节可选范围
     via: rid=llCourseTime
     expect: rid=npTitle
     in_page: true
   - n: 9
-    why: 预期5：核对上课周数选择器（默认第1-20周，规格上限 24 周）
+    why: 预期5：点开「上课周数」多选弹框，探 1~24 周边界
     via: rid=llCourseWeeks
     expect: rid=dialog_title
     in_page: true
   - n: 10
-    why: 预期5：核对课程背景色可选颜色数量（规格 10 种）
+    why: 预期5：点开课程背景色，数色块个数（要 10 种）
     via: rid=llCourseColor
     expect: rid=alertTitle
     in_page: true
   - n: 11
-    why: 进课程表设置核对学期总周数上限（验证「最多24周」规格）
+    why: 进基本信息页探「学期总周数」上限，验证 176 预期5 的「最多24周」
     via: rid=action_curriculum_table_settings
     expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
   - n: 12
-    why: 打开学期总周数选择器，读可选最大值
+    why: 打开 空课表T176 的基本信息页（探学期总周数上限）
+    via: rid=tv_schedule_info
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
+  - n: 13
+    why: 打开学期总周数滚轮，看可选上限
     via: rid=layout_total_weeks
     expect: rid=alertTitle
     in_page: true

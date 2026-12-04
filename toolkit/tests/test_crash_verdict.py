@@ -281,6 +281,82 @@ def t_cli_no_crash_not_affected():
         assert r.returncode != 0 and "PASS requires all findings PASS" in blob, blob[-300:]
 
 
+_EV_N = [0]
+
+
+def _ev_with_evidence(fx, sid, detail="带证据的一步"):
+    """verified finding 必须有 expect + **当下存在的**证据事件（add_finding 会
+    校验文件在不在），所以这里造一个最小的真帧、并**留着不删** —— 名字带序号，
+    落在 scratch 目录 storage/tmp 里。"""
+    _EV_N[0] += 1
+    name = "_crash_scope_evidence_%d.png" % _EV_N[0]
+    png = ROOT / "storage" / "tmp" / name
+    png.parent.mkdir(parents=True, exist_ok=True)
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    return fx.db.log_event(sid, "act", "act tap", detail, {"a": 1},
+                           evidence="storage/tmp/" + name)
+
+
+# ─────────────────── ④ scope 读取路径（2026-12-04 会话 466 事故回归） ───────────────────
+#
+# kind='crash' 事件的 data_json 就是 act/observe 的 info，崩溃挂在 info["crash"]
+# 底下（`{"scope": ..., "process": ...}`），**顶层没有 scope 键**。
+# `crash_scope_counts` 原先读 '$.scope' → 每条新崩溃都掉进 unknown 桶，而 unknown
+# 按设计拦 PASS —— 「其它进程崩溃不改判」这条口径于是整个失效：466 里
+# system_server 崩一次就把会话拖成 FAIL。
+
+
+@case("★ 真实事件形状（info.crash.scope）：其它进程崩溃进 other、不拦 PASS")
+def t_scope_nested_other_pass_ok():
+    with _Fx() as fx:
+        sid = fx.db.start_session("t", "自由文本")
+        fx.db.set_package(sid, "com.zui.calendar")
+        # 与 common.log_crash_event → log_auto("crash", ..., info) 一致的形状
+        fx.db.log_event(sid, "crash", "act crash", "⚠️system_server 崩了",
+                        {"crash_detected": True,
+                         "crash": {"scope": "other", "type": "CRASH",
+                                   "process": "system_server",
+                                   "log_path": "storage/x/case119/step/crash.log"}})
+        cs = fx.db.crash_scope_counts(sid)
+        assert cs["other"] == 1, cs
+        assert cs["unknown"] == 0, "又掉进 unknown 了 —— 读取路径写错"
+        assert cs["target_related"] == 0, cs
+        assert cs["other_procs"] == ["system_server"], cs
+        e1 = _ev_with_evidence(fx, sid, "卸载")
+        fx.db.add_finding(sid, "PASS", expect="预期1 卸载成功", actual="过",
+                          event_ids=[e1])
+        e2 = _ev_with_evidence(fx, sid, "恢复")
+        fx.db.add_finding(sid, "PASS", expect="预期2 恢复成功", actual="过",
+                          event_ids=[e2])
+        (fx.tmp / "current_session").write_text(str(sid), encoding="utf-8")
+        r = _cli(fx, "finish", "--status", "PASS", "--summary", "两预期都过")
+        blob = (r.stdout or "") + (r.stderr or "")
+        assert r.returncode == 0, blob[-400:]
+        out = json.loads(r.stdout.strip().splitlines()[-1])
+        assert any(a.get("type") == "crash" for a in out["anomalies"]), out["anomalies"]
+
+
+@case("★ 真实事件形状：被测包崩溃仍进 target_related、仍拦 PASS")
+def t_scope_nested_target_blocks():
+    with _Fx() as fx:
+        sid = fx.db.start_session("t", "自由文本")
+        fx.db.set_package(sid, "com.zui.calendar")
+        fx.db.log_event(sid, "crash", "act crash", "⚠️被测包崩了",
+                        {"crash_detected": True,
+                         "crash": {"scope": "target", "type": "CRASH",
+                                   "process": "com.zui.calendar"}})
+        cs = fx.db.crash_scope_counts(sid)
+        assert cs["target_related"] == 1, cs
+        ev = _ev_with_evidence(fx, sid)
+        fx.db.add_finding(sid, "PASS", expect="预期1 演示", actual="过",
+                          event_ids=[ev])
+        (fx.tmp / "current_session").write_text(str(sid), encoding="utf-8")
+        r = _cli(fx, "finish", "--status", "PASS", "--summary", "全过了")
+        blob = (r.stdout or "") + (r.stderr or "")
+        assert r.returncode != 0, blob[-400:]
+        assert "不能判 PASS" in blob, blob[-400:]
+
+
 def main() -> int:
     failed = []
     for name, fn in CASES:

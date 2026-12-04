@@ -6,60 +6,103 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_新建生日_29
-source_run: 14f45e87-fd02-41c0-b9c4-18b0500415c2
-last_run: 2026-12-04T14:03:55.708
-verdict: PASS
-app_version: "9.1.0.168-2026.11.18-release"
+source_run: 269adba9-e9c1-4d28-b369-029c3ffaae46
+last_run: 2026-12-04T15:03:35.923
+verdict: FAIL
+app_version: "9.1.0.167-2026.11.16-release"
 reversal_note: ""
-step_count: 7
+step_count: 17
 checks:
   - expect_id: 1
     status: "PASS"
-    actual: "切到生日分类后 activity=NewBuildActivity，姓名输入框 rid=birthdayTvName 位于首行；vision 确认软键盘已自动调起；姓名留空点 rid=save_view 完成未保存，toast=请输入姓名（截图 OCR 在 y≈2164 处捕获『请输入姓名』，logcat toast 字段一致）"
-    note: ""
-  - expect_id: 3
-    status: "PASS"
-    actual: "提醒设置页依次验证：不提醒开关开→返回显示不提醒；任务发生当天两次点选均被弹回不提醒态（疑似bug）；关开关后1天前/2天前均可勾选（checked=true，支持多选）；点时间弹出时间选择器（默认09:00）。提醒时间以详情页等价断言核对，无当天触发。"
+    actual: "① activity=NewBuildActivity，左侧分类「生日」selected=true，右侧为生日表单（rid=birthdayTvName/birthdayLlDate/birthdayLlReminder/birthdayTvContactPhone/birthdayEtNotes）；② dump 中 birthdayTvName 为 android.widget.EditText、focused=true、hint=请输入姓名（全树唯一 focused=true 节点）；③ noFilter 全量树含 com.github.uiautomator:id/keyboard 节点（bounds 高约125px，AdbKeyboard 输入条）→ 键盘已自动调起；④ 姓名留空点 rid=save_view(完成)：页面停在 NewBuildActivity（未保存），act 返回 toast=请输入姓名，OCR 读当帧截图同位置文字=请输入姓名，逐字一致"
     note: ""
   - expect_id: 2
     status: "PASS"
-    actual: "新建页日期行 birthdayLlDate 显示「腊月二十」= 显示农历；保存后 toast「保存成功」；日期选择页曾提供 公历/农历 切换选项。"
+    actual: "农历分支已建并保存：G29甲农历（日期弹框 lunarToggle「按照农历选择」checked=true → 标题变「腊月初四」→ 表单 birthdayTvEdit=腊月初四 → toast 保存成功）；不显示农历分支同样建并保存：G29乙（lunarToggle 未开，birthdayTvEdit=12月4日）。保存后月视图 12-04 纵览出现条目 rid=agenda_item_text_container text=「G29乙的生日」（提醒式显示该名称），详情页 BirthdayDetailActivity rid=birthdayTvName=G29乙、rid=birthdayTvSolarDate=「公历生日: 12月4日」。"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "步骤3-5全分支已实测，判据=保存后重开详情回显+一次真触发。①现场提醒选项逐字抄自 ReminderMultiSelectActivity（step21）：不提醒(开关rid=no_reminder_switch)/任务发生当天/1天前/2天前/3天前/1天前→rid=reminder_title共7项(任务发生当天、1天前、2天前、3天前、1周前、15天前、1个月前)+末行rid=reminder_time_time(默认09:00，点开后rid=time_picker_dialog_title显示HH:MM)。原文四项均有语义对应项：不提醒=不提醒、任务当天=任务发生当天(文案差)、一天前=1天前、两天前=2天前，判过。②G29乙设『任务发生当天+1天前』并自定义具体时间为15:15→保存toast『保存成功』→详情birthdayTvReminderType=『提醒: 任务发生当天，1天前』(step48)；15:15:32 状态栏真出现通知 title=『[生日] G29乙』texts含『2026年12月4日』『现在』、时间戳15:15，与所设提醒时刻一致(step66)=真触发验证。③G29甲农历改『不提醒』后详情回显『提醒: 不提醒』、其下各行置enabled=false灰化；不提醒分支为回显验证（按知识卡口径不提醒不应有通知，未守通知）。④步骤5备注：生日表单与详情页均无『设备』字段、也无地点字段（EditBirthdayActivity全量dump仅6行：姓名/生日/提醒/手机/备注+联系人图标）；备注rid=birthdayEtNotes可填，存后详情rid=birthdayTvRemarks回显『G29备注：验证生日备注保存与回显』，与上一批35同字段行为一致；月视图12-04纵列以『G29乙的生日』显示名称。"
     note: ""
   - expect_id: 4
-    status: "PASS"
-    actual: "等价断言：重复规则用生日类型默认每年重复核对，需进详情页复核（生日事件创建后默认每年循环）"
+    status: "FAIL"
+    actual: "预期6本身（每年都会提醒该生日）成立，但步骤6（切换到每年这个时间）无法执行：生日分类的表单里根本没有『重复』控件。① 全量dump证据：新建生日页(step46)与EditBirthdayActivity(step57)整页仅 birthdayTvName/birthdayIvAddFromContact/birthdayLlDate(birthdayTvEdit)/birthdayLlReminder(birthdayTvReminder)/birthdayTvContactPhone/birthdayEtNotes 六项，页面无滚动容器可滚(main_frame 327~2560 全展开)，swipe 无效；对照：日程/提醒分类事件卡有 birthday…不，有 repeat 字段（同批 23 实测 rid=birthday… 见 step23 dump 的『重复: 无』），生日卡与编辑页都没有。→ 找不到『每年的这个时间』这一档可切，按『预期指代/控件不存在』记 FAIL。② 每年语义实测成立（自动，不需要也不能设）：G29乙 详情 rid=birthdayTvNextSolar=『今天生日』；点纵览 2027年12月4日 那行打开的就是同一事件详情（step68 回显 G29乙 / 公历生日: 12月4日 / 提醒: 任务发生当天，1天前 / 备注原文），说明生日类按年投影；G29甲农历 详情 rid=birthdayTvNextLunar=『距离农历生日还有38天』(下一农历生日 2027年1月22日→2027-12-31 那一档另见纵览)，纵览点『加载2027年事件』(step62)后同列出现 2027年12月4日(冬月初七) G29乙 与 2027年12月31日(腊月初四) G29甲农历，底部再给『加载2028年事件』，即逐年都会出现该生日。"
     note: ""
-start_from: activity=com.zui.calendar.AllInOneActivity
+start_from: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
 steps:
   - n: 1
-    why: 打开新建事件页面
-    via: rid=action_add_all_event
-    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
-  - n: 2
-    why: 切到生日分类
-    via: text=生日
-    expect: rid=birthdayEtNotes
-    in_page: true
-  - n: 3
-    why: 打开日期选择，查看农历开关
-    via: rid=birthdayLlDate
-    expect: rid=button_divider2
-    in_page: true
-  - n: 4
-    why: 确定农历日期
+    why: 确定农历日期选择
     via: rid=right_button
     expect: rid=action_menu_view
     in_page: true
+  - n: 2
+    why: 打开农历生日详情页核对显示
+    via: text=G29甲农历
+    expect: activity=com.zui.calendar.feature.almanac.AlmanacActivity
+  - n: 3
+    why: 新建第二支生日事件
+    via: rid=action_add_all_event
+    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
+  - n: 4
+    why: 切到生日分类，抄现场字段清单
+    via: text=生日
+    expect: rid=birthdayEtNotes
+    in_page: true
   - n: 5
-    why: 打开提醒设置验证1天前选项
+    why: 打开生日提醒选项，抄全清单
     via: rid=birthdayLlReminder
     expect: activity=com.zui.calendar.feature.reminder.common.ReminderMultiSelectActivity
   - n: 6
-    why: 验证提醒具体时间可设置
+    why: 打开具体时间选择
     via: rid=reminder_time
     expect: rid=selector_top_divider
     in_page: true
   - n: 7
-    why: 保存生日事件
+    why: 保存 G29乙
     via: rid=save_view
-    expect: activity=com.zui.calendar.feature.reminder.common.SyncReminderActivity
+    expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 8
+    why: 打开 G29乙的生日 详情核对回显
+    via: rid=agenda_item_text_container
+    expect: activity=com.zui.calendar.feature.birthday.BirthdayDetailActivity
+  - n: 9
+    why: 开菜单
+    via: rid=iv_more
+    expect: rid=item_title
+    in_page: true
+  - n: 10
+    why: 进纵览
+    via: text=纵览
+    expect: activity=com.zui.calendar.feature.agenda.NewBuildList
+  - n: 11
+    why: 切生日分类
+    via: rid=tabTitle,text=生日
+    expect: rid=bottom_layout
+    in_page: true
+  - n: 12
+    why: 看农历生日详情页日期文本
+    via: rid=title,text=G29甲农历
+    expect: activity=com.zui.calendar.feature.birthday.BirthdayDetailActivity
+  - n: 13
+    why: 看农历生日在弹框里的状态（lunarToggle checked）
+    via: rid=birthdayLlDate
+    expect: rid=button_divider2
+    in_page: true
+  - n: 14
+    why: 取消日期弹框，不改数据
+    via: rid=left_button
+    expect: rid=action_menu_view
+    in_page: true
+  - n: 15
+    why: 回纵览找「加载2027年事件」
+    via: rid=backtext
+    expect: activity=com.zui.calendar.feature.birthday.BirthdayDetailActivity
+  - n: 16
+    why: 打开2027年实例，看是否同一事件/有无重复说明
+    via: rid=click_layout
+    expect: activity=com.zui.calendar.feature.birthday.BirthdayDetailActivity
+  - n: 17
+    why: 回主界面收尾
+    via: rid=backtext
+    expect: activity=com.zui.calendar.AllInOneActivity

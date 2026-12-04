@@ -28,8 +28,7 @@ from db import (  # noqa: I001
 )
 from runtime import (
     CASES_DIR, STORAGE_DIR, current_record_dir,
-    detect_shell, last_record_dir, new_record_dir, pin_record,
-    require_writable_storage, unpin_record,
+    detect_shell, new_record_dir, require_writable_storage,
 )
 from video_recording import start_video_recording, stop_video_recording
 
@@ -238,43 +237,6 @@ def _resolve_expect_id(db, session_id: int, expect_text: str,
     return hit["id"], hit["label"]
 
 
-def _orphan_in_window(session_row) -> list:
-    """会话窗（started_at 起）内 evidence/_orphan 新增的孤儿文件列表。
-
-    ★ 为什么用 mtime 对时间窗：孤儿目录按 tag 命名（nosession/caseNN），
-      本身不带会话 id，时间窗是唯一能关联的信号。窗算不出来（started_at
-      缺失/格式坏）时**不拦** —— 闸门宁可漏报不可误伤所有 finish。
-    """
-    base = STORAGE_DIR / "evidence" / "_orphan"
-    if not base.is_dir():
-        return []
-    try:
-        from datetime import datetime as _dt
-        # 毫秒精度（[(...)[:19] 截到秒会在同一秒内 finish→start 时误算窗）
-        started = _dt.fromisoformat(
-            str(session_row.get("started_at") or "")[:26]).timestamp()
-    except (ValueError, TypeError):
-        return []
-    hits = []
-    for f in base.rglob("*"):
-        try:
-            # ★ 2026-12-03：容差从 -2s 收到 0。started_at 精度已提到毫秒，
-            #   「上一会话同一秒内 finish、新会话紧接着 start」不会再被误算进新窗。
-            if f.is_file() and f.stat().st_mtime >= started:
-                hits.append(f)
-        except OSError:
-            continue
-    return sorted(hits, key=lambda x: str(x))
-
-
-# 崩溃关键词闸门用（2026-12-03）。先剥否定式/零计数，再搜肯定式：
-#   "无崩溃" / "未发生CRASH" / "crash_events=0" / "0 个崩溃" → 不算命中。
-# ★ 2026-12-03 review 修正：原来否定窗口放到 12 字、且「未/没」单字也算否定，
-#   实测把 4 句**真在报崩溃**的话吃成「否定式」：
-#     "过程中未做任何操作，联想设置进程崩溃，结论 FAIL"
-#     "已验证无问题，崩溃与被测无关" / "未处理，导致ANR" ...
-#   → 否定只认**紧邻**崩溃词的完整短语（窗口 ≤6 字），「未」必须组成
-#   「未发生/未见/未出现/未检测到/未捕获」才算否定。
 _CRASH_NEG_RE = re.compile(
     r"(?:无|没有|未(?:发生|见|出现|检测到|捕获|曾)|不存在|不再)[^\n。；;，,]{0,6}?"
     r"(?:崩溃|闪退|crash|anr|fatal)", re.IGNORECASE)
@@ -415,7 +377,7 @@ def _reversal_of(ctx: dict | None, expect_id: int, target_status: str):
 # 设计要点（用户裁决）：
 #   1. 翻转基准**优先读 steps.yaml** —— 库行可能被手动删，盘上快照不会凭空消失；
 #      yaml 没有可比 verdict 时才退回 previous_case_run()（两边都没有 → 不记，保守）。
-#   2. 类型共 6 种：crash / verdict_flip / ack_override / orphan_evidence /
+#   2. 类型共 5 种：crash / verdict_flip / ack_override /
 #      tool_retry / llm_error（vision 通道）。JSON 数组开放格式，加类型不动表结构。
 #   3. 聚合全部发生在代码里，不靠执行者自觉申报 —— #367 就是崩溃埋在 summary
 #      散文里没记账的典型；自觉不可靠，闸门与台账都必须在库这一侧。
@@ -454,8 +416,7 @@ def _steps_yaml_verdict(db, session_id: int) -> tuple[str, str]:
 
 
 def _compute_anomalies(db, session_id: int, status: str, crash_n: int,
-                       ack_orphan: bool, ack_crash: bool,
-                       orphans: list | None) -> list[dict]:
+                       ack_crash: bool) -> list[dict]:
     """聚合本会话异常标注（纯读 + 返回；写库由调用方做）。"""
     anoms: list[dict] = []
     row = db.get_session(session_id) or {}
@@ -491,11 +452,8 @@ def _compute_anomalies(db, session_id: int, status: str, crash_n: int,
                           "from_version": from_ver,
                           "to_version": str(row.get("app_version") or ""),
                           "baseline": baseline})
-    gates = [g for g, on in (("orphan", ack_orphan), ("crash", ack_crash)) if on]
-    if gates:
-        anoms.append({"type": "ack_override", "gates": gates})
-    if orphans:
-        anoms.append({"type": "orphan_evidence", "n": len(orphans)})
+    if ack_crash:
+        anoms.append({"type": "ack_override", "gates": ["crash"]})
     try:
         tf = db.tool_fail_counts(session_id)
     except Exception:  # noqa: BLE001
@@ -519,8 +477,6 @@ def _anom_text(a: dict) -> str:
                 f"（基准 {a.get('baseline')}）")
     if t == "ack_override":
         return f"人工确认放行闸门：{'/'.join(a.get('gates') or [])}"
-    if t == "orphan_evidence":
-        return f"孤儿证据×{a.get('n')}（并发嫌疑）"
     if t == "llm_error":
         return f"vision 通道失败×{a.get('n')}"
     if t == "tool_retry":
@@ -916,9 +872,6 @@ def main() -> None:
                    help="（兼容用，收下忽略）设备 serial；finish 不连设备")
     s.add_argument("--id", type=int, default=None,
                    help="收尾指定会话（不给就收尾当前会话）")
-    s.add_argument("--ack-orphan", action="store_true", dest="ack_orphan",
-                   help="已知悉会话窗内存在孤儿证据（evidence/_orphan 新增），确认结论仍可信。"
-                        "ack 会作为事件落库，可审计")
     s.add_argument("--ack-crash", action="store_true", dest="ack_crash",
                    help="summary 里的崩溃字样属误报（库里 0 个 crash 事件时判 PASS 才需要）。"
                         "ack 会作为事件落库，可审计")
@@ -940,7 +893,7 @@ def main() -> None:
     sub.add_parser("list")
     sub.add_parser("current")
     sub.add_parser("doctor",
-                   help="派发前对账：running 会话/指针/设备锁/近期孤儿/拒绝流水 → "
+                   help="派发前对账：running 会话/会话号/设备锁/拒绝流水 → "
                         "verdict + exit code（0=可派发，1=有告警，2=有硬拦截）")
     # abandon 以前只解绑指针，**不动 sessions.status** —— 于是被放弃的会话
     # 永远停在 'running'：列表里看着还在跑、仪表盘 running_n 一直不归零
@@ -1073,15 +1026,22 @@ def main() -> None:
         import guard
         guard.acquire_device_lock("session.start")
 
-        # 只有通过重复会话检查和参数校验后才创建并 pin 新运行目录。
-        # 否则一次被拒绝的 start 会把仍在运行会话的记录指针切走。
+        # 只有通过重复会话检查和参数校验后才建运行目录。
         _rec = new_record_dir()
-        pin_record(_rec)
+        os.environ["ANDROID_TEST_RECORD"] = str(_rec)
         print(json.dumps({"record_dir": str(_rec)}, ensure_ascii=False))
 
         sid = db.start_session(title, user_input, args.device,
-                               kind="diag" if args.diag else "test")
+                               kind="diag" if args.diag else "test",
+                               run_id=_rec.name)
         set_current(sid)
+        # ★ 归属句柄：此后**每一次设备调用都带 handle=<这个 sid>**。工具拿它回库
+        #   校验两件事 —— 会话还开着吗、它自己的运行目录是哪个；任一不成立就地
+        #   报错、不碰设备、不落证据。运行目录的归属只有 `sessions.run_id` 一个
+        #   来源，磁盘上不再有任何"当前目录"指针。
+        print(json.dumps({"sid": sid, "handle": str(sid),
+                          "note": "每次设备调用带 handle=这个sid；会话收尾后句柄即失效"},
+                         ensure_ascii=False))
         if args.package:
             # 显式声明优先：首个 observe 的 backfill 不会覆盖已有值
             db.set_package(sid, args.package)
@@ -1509,7 +1469,7 @@ def main() -> None:
             except Exception as _e:  # noqa: BLE001
                 _ver_err = str(_e)  # 设备不在/超时/包不存在 —— 原因进 self_check
         # ★ N-11：旧会话的 run_id 是 hex12，单库化后指向的目录**早就不存在**。
-        #   照着拼只会在后面白等录屏 timeout、并给 unpin_record 一个假路径。
+        #   照着拼只会在后面白等录屏 timeout。
         #   目录不在就不拼（_video_dir=None），并把这件事写进返回，让人看得见。
         _stale_run = bool(_run_id) and run_dir_missing(_run_id)
         _video_dir = None if _stale_run else run_dir_path(_run_id)
@@ -1528,19 +1488,6 @@ def main() -> None:
                 "类型（CRASH/ANR）与 crash.log 证据路径。"
                 "（其它进程崩溃不拦 PASS，会进异常标注）"
                 % (_cs["target_related"], _cs["unknown"]))
-        # ★ 孤儿证据闸门（2026-12-03，#367 事故）：会话窗内 evidence/_orphan
-        #   有新增 = 有设备动作没落进任何会话（指针被并发抢走 / 忘 start /
-        #   finish 后又操作了设备）。这种会话的事件流大概率 ≠ 实际执行过程，
-        #   结论不可信 —— 必须人工确认，不靠自觉。
-        _orph = _orphan_in_window(_session_row)
-        if _orph and not args.ack_orphan:
-            raise SystemExit(
-                "会话窗内检测到 %d 个孤儿证据文件（evidence/_orphan 下，如 %s）：\n"
-                "  孤儿 = 没落进任何会话的设备动作，本会话事件流可能不完整\n"
-                "  （#367 事故根因：并发执行者抢走了 run 指针）。\n"
-                "  先弄清这些文件哪来的（session.py doctor 看全貌）；\n"
-                "  确认结论仍可信，再加 --ack-orphan 重收（ack 会落库，可审计）。"
-                % (len(_orph), "、".join(str(x) for x in _orph[:3])))
         # ★ 崩溃关键词闸门（#367：崩溃发生在无会话空窗 → 监视器不在场 → 零 crash
         #   事件，执行者自裁「崩的不是被测包」放行）。PASS + summary 自己提到
         #   崩溃 + 库里无 crash 事件 → 要么漏抓（结论应 FAIL），要么措辞误报
@@ -1606,17 +1553,12 @@ def main() -> None:
                                reversal_from=_rev_from)
         # ★ ack 落库（2026-12-03 review O3）：ack 是「人看到告警仍坚持收尾」的
         #   审计记录 —— 落在结论之后，被前面任何闸门拒掉的 finish 不会留下
-        #   半截 ack。且 ack 与"被确认的对象"必须同源：带了 --ack-orphan 但
-        #   其实没有孤儿（空操作）就不写 ack；路径存**相对路径**（与其它证据
-        #   字段口径一致，换机器/换盘符仍可复核）。
-        _ack_orphan = bool(args.ack_orphan and _orph)
+        #   半截 ack。且 ack 与"被确认的对象"必须同源：带了 --ack-crash 但
+        #   其实没有崩溃字样命中（空操作）就不写 ack。
         _ack_crash = bool(args.ack_crash and _crash_hit)
-        if _ack_orphan or _ack_crash:
-            from common import rel as _rel
+        if _ack_crash:
             db.log_event(sid, "ack", "finish", "finish 闸门人工确认",
-                         {"ack_orphan": _ack_orphan,
-                          "ack_crash": _ack_crash,
-                          "orphan_files": [_rel(x) for x in (_orph or [])][:20]})
+                         {"ack_crash": True})
         # ★ 异常标注（用户提案 2026-12-04）：结论四档不动，这里把"跑的过程中
         #   特殊情况"聚合进 sessions.anomalies。必须跑在 export_steps **之前** ——
         #   翻转基准读的是旧 steps.yaml，导出会把它覆盖。标注失败只在 self_check
@@ -1625,7 +1567,7 @@ def main() -> None:
         _anom_err = ""
         try:
             _anomalies = _compute_anomalies(db, sid, args.status, _crash_n,
-                                            _ack_orphan, _ack_crash, _orph)
+                                            _ack_crash)
             db.set_anomalies(sid, _anomalies)
         except Exception as _ae:  # noqa: BLE001
             _anom_err = str(_ae)
@@ -1669,11 +1611,6 @@ def main() -> None:
         elif _anomalies:
             self_check.append("⚠️ 异常标注：" + "；".join(
                 _anom_text(a) for a in _anomalies))
-        # ★ 解绑"当前 record"指针 —— 只有指针确实属于本会话才解。
-        #   不清的后果：下一次不属于任何会话的 observe/act 会误接到上一次的目录里。
-        #   带 owner 的后果（N-02）：**不带 owner 会误删别人还在跑的指针**，
-        #   被删的那个会话后续证据会落到 _orphan/，而且没有任何报错。
-        unpin_record(_video_dir)
         # 操作效率自查（SKILL.md「执行节奏」）：
         # 只提示不阻断 —— 效率差不等于用例结论错，但**必须让人看见**，
         # 否则"跑得很脏"会悄悄过去（实测有的会话 44% 的 act 是无效试探）。
@@ -1742,11 +1679,9 @@ def main() -> None:
                     "下次跑同一条用例可以直接照着点这几步，"
                     "前置条件/造数据/判定不在里面（那些每次不一样）。")
         emit(True, out)
-        # ★ 会话收尾 -> 清掉"当前 record"指针。
-        #
-        #   不清的后果：下一次不属于任何会话的 observe/act
-        #   会误接到上一次的目录里，把这次的证据写进历史运行。
-        #   （解绑动作在函数开头就做了，见 unpin_record(_video_dir) 那处）
+        # ★ 会话收尾 -> 会话号已在上面 `clear_current(sid)` 解绑：收尾之后任何
+        #   还带这个 handle 的调用都会被工具就地拒绝，落不进这次运行。
+
     elif args.cmd == "abandon":
         sid = args.id if getattr(args, "id", None) else current_session()
         if not sid:
@@ -1760,11 +1695,9 @@ def main() -> None:
             raise SystemExit(f"会话 #{sid} 不存在")
         status = str(row.get("status"))
         if status not in INTERIM:
-            # 已经有结论了：绝不覆盖人写过的判定，只把指针解绑。
+            # 已经有结论了：绝不覆盖人写过的判定，只把会话号解绑。
             if cur == sid:
                 clear_current(sid)
-            unpin_record(None if run_dir_missing(row.get("run_id"))
-                         else run_dir_path(row.get("run_id")))
             emit(True, {"session_id": sid, "status": status,
                         "stale_run_id": run_dir_missing(row.get("run_id")),
                         "note": f"会话 #{sid} 已是结论态（{status}），"
@@ -1789,7 +1722,6 @@ def main() -> None:
         db.finish_session(sid, final, f"作废：{reason}")
         if cur == sid:
             clear_current(sid)
-        unpin_record(_video_dir)
         emit(True, {"session_id": sid, "status": final, "reason": reason,
                     "stale_run_id": _stale_run,
                     "video_recording": _video_result,
@@ -1841,7 +1773,6 @@ def main() -> None:
                 continue
             if cur == s["id"]:
                 clear_current(s["id"])
-                unpin_record(_video_dir)
             done.append({"id": s["id"], "status": final,
                          "stale_run_id": bool(_run_id) and run_dir_missing(_run_id),
                          "video_recording": _video_result,
@@ -2005,22 +1936,6 @@ def main() -> None:
                 _h_note = (f"（device.lock.info 里的 pid={_h_pid} tool={h.get('tool')} "
                            "已退出 → 过期记录，可忽略）")
             infos.append("设备锁空闲，无活跃持有者" + _h_note)
-        _orph_base = STORAGE_DIR / "evidence" / "_orphan"
-        _orph_recent = []
-        if _orph_base.is_dir():
-            for f in _orph_base.rglob("*"):
-                try:
-                    if f.is_file() and (now.timestamp() - f.stat().st_mtime) <= 1800:
-                        _orph_recent.append(f)
-                except OSError:
-                    continue
-        if _orph_recent:
-            blocking.append(
-                f"近 30 分钟 evidence/_orphan 新增 {len(_orph_recent)} 个孤儿证据文件"
-                f"（如 {_orph_recent[0]}）→ 有设备动作没落进会话"
-                "（并发/忘 start/指针丢失），先查明再派")
-        else:
-            infos.append("近 30 分钟无孤儿证据新增")
         rej = guard.recent_rejections(30)
         if rej:
             warnings.append(

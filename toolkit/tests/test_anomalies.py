@@ -3,8 +3,8 @@
 
 三段：
   1) 失败落账 —— emit(ok=False) 写 kind='tool_fail'；rejected / 成功不落；
-  2) finish 聚合六类 —— crash / verdict_flip（yaml 基准优先、库兜底）/
-     ack_override / orphan_evidence / tool_retry / llm_error；
+  2) finish 聚合五类 —— crash / verdict_flip（yaml 基准优先、库兜底）/
+     ack_override / tool_retry / llm_error；
   3) session_stats 异常分层 —— fail_with_crash / fail_functional /
      pass_with_crash / verdict_flip / annotated。
 历史不回填（用户裁决）：旧行 '[]' 被当无异常，分层只对新 finish 的会话准确。
@@ -176,13 +176,11 @@ def case_yaml_baseline_preferred():
         fx = _Fx()
         try:
             sid = fx.db.start_session("yaml基准", "i", None)
-            an = sess._compute_anomalies(fx.db, sid, "PASS", 0,
-                                         False, False, None)
+            an = sess._compute_anomalies(fx.db, sid, "PASS", 0, False)
             f = _pick(an, "verdict_flip")
             assert f and f["baseline"] == "steps_yaml" and f["from_version"] == "5.0.24_old", an
             # 同结论 → 不记翻转
-            an2 = sess._compute_anomalies(fx.db, sid, "FAIL", 0,
-                                          False, False, None)
+            an2 = sess._compute_anomalies(fx.db, sid, "FAIL", 0, False)
             assert _pick(an2, "verdict_flip") is None, an2
         finally:
             fx.__exit__()
@@ -191,24 +189,6 @@ def case_yaml_baseline_preferred():
     print("yaml_baseline_preferred ok")
 
 
-def case_ack_orphan_entries():
-    sess = _sess_mod()
-    fx = _Fx()
-    try:
-        sid = fx.db.start_session("ack组", "i", None)
-        an = sess._compute_anomalies(fx.db, sid, "PASS", 0, True, False,
-                                     ["a/dump.xml", "b/dump.xml"])
-        assert _pick(an, "ack_override") == {"type": "ack_override",
-                                             "gates": ["orphan"]}, an
-        assert _pick(an, "orphan_evidence")["n"] == 2, an
-        # 没有任何基准 → 保守不记翻转
-        assert _pick(an, "verdict_flip") is None, an
-    finally:
-        fx.__exit__()
-    print("ack_orphan_entries ok")
-
-
-# ═════════ 3) stats 分层 ═════════
 def case_stats_layers():
     fx = _Fx()
     try:
@@ -249,7 +229,6 @@ def case_stats_layers():
 CASES = [case_emit_logs_tool_fail,
          case_finish_aggregates_crash_llm_and_flip,
          case_yaml_baseline_preferred,
-         case_ack_orphan_entries,
          case_stats_layers]
 
 if __name__ == "__main__":

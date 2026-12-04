@@ -6,51 +6,70 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_重要日倒数_03
-source_run: bfca711b-4d71-4ed7-9305-f5ec45082dc0
-last_run: 2026-12-02T19:31:53.615
-verdict: FAIL
-step_count: 9
+source_run: d9d78f19-c23c-4845-98a9-2e2a84668e0d
+last_run: 2026-12-04T14:55:12.523
+verdict: PASS
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: "FAIL(#346)·版本未知"
+step_count: 10
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "选中2027-01-01（表头 top_button_day=1日、28 天后、农历冬月廿四）。倒数模块 rid=important_day_item_container 共5条(remain_days+remain_unit)：小寒 1月5日=4天 / 腊八节 1月15日=14天 / 大寒 1月20日=19天 / 尾牙 1月23日=22天 / 小年 1月30日=29天，全部=目标日−选中日，无 off-by-one；顺序按日期临近。上方日程区 G11A甲[7天后]/G11A乙[21天后]/G11A丙[29天后] 同样以 01-01 为基准。元旦为选中当天，未出现在倒数模块（无 0 天条目）。证据 evidence/case03/step1_sel0101、step1_full、step1_full2"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "选中 2027-01-20（表头 20日/47天后/农历腊月十三）。即时刷新：点完日期那一步自带的截图(event 13977)即已显示新值，未下拉、未重进页面。倒数模块 rid=important_day_item_container 剩 3 条：尾牙1月23日=3天、五九1月27日=7天、小年1月30日=10天，全部=目标日−01-20；已过的小寒(1-5)/腊八节(1-15)不再展示，大寒(1-20=选中当天)亦不在模块内。日程区 G11A乙[2天后]、G11A丙[10天后] 已重算，G11A甲(01-08，已过期)整条消失不再展示。证据 step2_sel0120、step2_full"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "第二次切回 2027-01-01（表头 1日/28 天后/农历冬月廿四）。列表与步骤1基线逐项一致：G11A甲[7天后]@y816（步骤2被过滤掉，此处已恢复）、G11A乙[21天后]@y1111、G11A丙[29天后]@y1406、G34重复日程(05:28 06:28)@y1701、元旦@y1996，其后倒数模块 rid=important_day_item_container 首两条 小寒(1月5日)、腊八节(1月15日)@y2291/y2480，与 step1_sel0101 同一组节点同一坐标。第一轮往返(step3_full)已抄全模块 5 条：小寒4天/腊八节14天/大寒19天/尾牙22天/小年29天 = 与步骤1完全相同的集合+数值+顺序。无需下拉或重进页面。证据 step3_sel0101、step3_scroll、step3_full、step3_retry_sel0120、step3_retry_back0101"
+    note: "【翻转自检】上次(#346·FAIL)：切回月初2027-01-01（表头1日/30 天后）后 OCR 只读到 G15_0125[24天后]、春节[34天后]两项；基线帧(step64)里的 G15_0110[9天后] 没有恢复，全天分组首位直接就是 G15_0125，列表少一条；本次判 PASS 的理由：版本未变（9.1.0.167-2026.11.16-release，本批无新包、无人修复），不是'修好了'，是上次判据的证据链有问题：上次用整屏 OCR 读右侧列表，被裁在屏幕上方的条目读不到就判'未恢复'；且其 FAIL 帧表头记录为'30 天后'（2026-12-04+30=2027-01-03），与'切回月初 01-01'不对齐——本次实测选中 01-01 时表头恒为'1日 / 28 天后'。本次改用无障碍树 dump(full) 取数并做两次 01-20→01-01 往返（step3_sel0101/step3_full 与 step3_retry_back0101），被较晚选中日过滤掉的 G11A甲 两次都以 [7天后] 回到列表首位（y816），条目集合、倒数值、排列顺序与步骤1基线(step1_full/step1_full2)逐项一致，倒数模块容器 bounds 同为[1996,1382,3603,2477]、5 条数值 4/14/19/22/29 完全复现 → 上批'切回月初列表少一条'的现象在本批数据与方法下不复现，建议用例作者复核上批判据。"
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 进纵览页找倒数日分类（构造预置需要的入口）
+    why: 进纵览表，左侧选倒数日分类
     via: text=纵览
     expect: activity=com.zui.calendar.feature.agenda.NewBuildList
   - n: 2
-    why: 看现有倒数日条目清单（判定倒数模块条目来源）
+    why: 切到倒数日分类，确认当前为空（预置条件要自己造）
     via: text=倒数日
-    expect: rid=agendaRv
+    expect: rid=bottom_layout
     in_page: true
   - n: 3
-    why: 再开新建菜单，造第二条G15倒数日
+    why: 开菜单建第 3 条
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
   - n: 4
-    why: 打开新建表单
+    why: 进新建事件页建第 3 条
     via: text=新建
     expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
   - n: 5
-    why: 切倒数日表单
+    why: 切到倒数日表单（第 3 条）
     via: text=倒数日
     expect: rid=countDownLlDate
     in_page: true
   - n: 6
-    why: 打开日期选择器（第二条）
+    why: 打开日期弹窗（第 3 条）
     via: rid=countDownLlDate
     expect: rid=button_divider2
     in_page: true
   - n: 7
-    why: 确定日期2027-01-25
+    why: 确定 2027-01-30
     via: rid=right_button
     expect: rid=action_menu_view
     in_page: true
   - n: 8
-    why: 保存第二条G15倒数日
+    why: 保存第 3 条 G11A丙
     via: rid=save_view
     expect: activity=com.zui.calendar.feature.agenda.NewBuildList
   - n: 9
-    why: 步骤2：选同月较晚日期2027-01-15
-    via: text=15
-    expect: rid=event_location_tv
+    why: 核对三条倒数日已落库（纵览表倒数日分类）
+    via: text=加载2027年事件
+    expect: rid=click_layout
     in_page: true
+  - n: 10
+    why: 回日历首页月视图
+    via: rid=backtext
+    expect: activity=com.zui.calendar.AllInOneActivity

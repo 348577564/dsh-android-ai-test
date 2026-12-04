@@ -6,40 +6,54 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_图库导入新建_170
-source_run: 34272550-e82c-4725-b12d-41ee3a56807c
-last_run: 2026-12-03T15:57:47.112
+source_run: 972ba14e-eee7-4ba5-9726-5f9b34a051a8
+last_run: 2026-12-04T14:28:45.368
 verdict: PASS
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
 step_count: 7
-start_from: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "可正常选择图库导入：已保存课程表页(toolbar_title=导入源表T172，第14周)右上角点 rid=action_curriculum_table_import(desc=导入课程表) -> 弹出两项菜单 rid=tv_import_from_camera「拍照导入课程表」/ rid=tv_import_from_gallery「图库导入课程表」(event 13743)；点「图库导入课程表」-> 先弹提示框 alertTitle「请确保图片清晰、完整」(button1=知道了)，点知道了 -> 前台进入 activity=com.zui.calendar.feature.timetable.gallery.GalleryPickerActivity，标题「选择照片」，3 个缩略图可点（本帧 checkpoint 命中）。菜单项存在、可点、确实把流程带进了图库选择器，与 168/169 从空态入口进的是同一个选择器。"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "导入成功后确实新建了一个课程表：完成 btn_finish 后 toast「导入成功」，回 TimetableListActivity「全部课程表」，recyclerView 行数由导入前 **1 行**变 **2 行**（full 树）：第1行 bounds=[96,372,3744,574] tv_schedule_name=「导入源表T172」+ tv_default_badge=「当前」；第2行 bounds=[96,619,3744,821] tv_schedule_name=「导入源表T172」（**本次新建**，无「当前」标签，符合知识卡「新建的课表不会自动抢占当前」）。新表内容也确认落到位：导入前解析页(TempTimetableActivity)识别出 2 节课=高等数学(周一第1节)/大学英语(周二第1节)，基本信息页名称自动填「导入源表T172」、学期开始 2026年09月01日、第14周、20周、课程提醒时间=上课前5分钟(rid=layout_default_reminder，未手动碰过，与 172 那轮初值一致 —— 二次印证默认值)。注：两张表同名「导入源表T172」是素材图片内标题被解析成名称所致，app 未做重名提示/拦截（观察项，非本条判据）。"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "原有课程表（172 建的「导入源表T172」）未被覆盖，三条事实：① 数量 +1 而不是替换：导入前列表 1 行 -> 导入后 2 行，第1行 bounds=[96,372,3744,574] 名称「导入源表T172」且 rid=tv_default_badge「当前」仍在它身上（新表没抢「当前」），第2行 bounds=[96,619,3744,821] 名称同为「导入源表T172」无角标。② 进原表看过内容（不是只看列表标题）：点第1行 rid=tv_schedule_name 进 EditTimetableActivity「编辑课程表」，full 树读到 et_schedule_name=导入源表T172、tv_semester_start_date=2026年09月01日、tv_current_week=第14周、tv_total_weeks=20周、tv_default_reminder=上课前5分钟，与 172 建立时逐项一致；未点「完成」也未点 rid=btnDeleteSchedule，原样退出（注：本页系统 BACK 键一次没生效，改点左上角 desc=转到上一层级 才回列表 —— 现象记录，不属本条判据）。③ 回课程表展示页(本帧 TimetableActivity)复核课表格子：toolbar_title=导入源表T172、tv_date_range=第14周，周一11/30~周五12/4 五列、节次 08:00-08:50/09:00-09:50/10:00-10:50/11:00-11:50/(14:00-14:50)，curriculum_card_view 仍是 2 节：高等数学(周一第1节)、大学英语(周二第1节)，与导入开始前那帧(event 13742，step02_timetable)完全一致，课程没被清空也没被改写。"
+    note: ""
+start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 步骤1：进入已保存课程表后点右上角添加/导入按钮
+    why: 步骤1：进入已保存的课程表
+    via: text=课程表
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
+  - n: 2
+    why: 步骤1：点课程表页右上角添加按钮
     via: rid=action_curriculum_table_import
     expect: rid=tv_import_from_camera
     in_page: true
-  - n: 2
-    why: 步骤2：菜单中选择图库导入
+  - n: 3
+    why: 步骤2：选择「图库导入课程表」
     via: rid=tv_import_from_gallery
     expect: rid=alertTitle
     in_page: true
-  - n: 3
-    why: 步骤3：选择固定课程表图片（第2张缩略图，推测为 timetable_T172.png）
-    via: rid=iv_thumbnail
-    expect: activity=com.zui.calendar.feature.timetable.crop.CropImageActivity
   - n: 4
-    why: 完成裁剪，触发课程表图片解析
-    via: rid=btnDone
-    expect: rid=message
-    in_page: true
+    why: 步骤3：选择固定课程表图片 timetable_T172.png
+    via: text=中间缩略图
+    expect: activity=com.zui.calendar.feature.timetable.crop.CropImageActivity
   - n: 5
-    why: 识别结果确认后进入课程表基本信息页
+    why: 步骤3续：完成裁剪触发解析
+    via: rid=btnDone
+    expect: activity=com.zui.calendar.feature.timetable.temp.TempTimetableActivity
+  - n: 6
+    why: 步骤3续：识别结果页点下一步进基本信息页
     via: rid=btn_next
     expect: activity=com.zui.calendar.feature.timetable.temp.TempConfirmTimetableActivity
-  - n: 6
-    why: 点击完成，提交新建课程表
+  - n: 7
+    why: 步骤3续：基本信息页点完成，保存为新课程表
     via: rid=btn_finish
     expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
-  - n: 7
-    why: 打开原有课程表，确认内容未被导入结果覆盖
-    via: rid=tv_schedule_name
-    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity

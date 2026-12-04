@@ -6,66 +6,129 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_课程时间编辑_178
-source_run: 44035bab-8acc-461c-b472-4aa39a844d35
-last_run: 2026-12-02T18:59:31.558
+source_run: 80a4d9a6-fe17-4885-b4be-0df253aa3b01
+last_run: 2026-12-04T13:18:37.790
 verdict: FAIL
-step_count: 12
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 19
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "activity=TimeSlotSettingsActivity（toolbar_title=课程时间设置）。整页设置项齐全：rid=layout_lesson_duration「每节课上课时长 tv_lesson_duration=50分钟」、rid=layout_break_duration「课间休息时长 tv_break_duration=10分钟」；三个时段各带节数与增删控件：layout_morning_header+tv_morning_slot_count=4节（btn_remove_morning_slot/btn_add_morning_slot）、layout_afternoon_header+tv_afternoon_slot_count=4节（btn_remove_afternoon_slot/btn_add_afternoon_slot）、layout_evening_header+tv_evening_slot_count=4节（btn_remove_evening_slot/btn_add_evening_slot）；每节课时间设置为逐节 item_container+tv_slot_number+tv_time_range+iv_arrow，共12节（第1~12节）。顶部快照见 step10 dump，下滚后的下午/晚上快照见本帧 step12 dump。"
+    note: ""
+  - expect_id: 5
+    status: "FAIL"
+    actual: "改动任何时长之前的默认快照（step13 顶部帧 + step12 下滚帧 full dump，rid=tv_time_range）：上午第一节第1节显示「08:00-08:50」；下午第一节第5节显示「14:00-14:50」；晚上第一节第9节显示「19:00-19:50」。与原文逐字比对：① 上午 实际=08:00-08:50，原文=8：00-8：50（数值一致，实际为半角冒号＋两位小时，原文写全角冒号且小时无前导0）；② 下午 实际=14:00-14:50，原文要求=14:00-15:50 —— 不符，110 分钟跨度与预期2/4 的默认（每节50分钟）自相矛盾，按 50 分钟一节＋10 分钟课间，下午四节实为 14:00-14:50/15:00-15:50/16:00-16:50/17:00-17:50，原文的 15:50 是第6节下课时间；③ 晚上 实际=19:00-19:50，原文=19：00-19：50（数值一致，仅冒号全/半角差异）。本条按用例原文判不符，请用例作者定性是产品不符还是文案笔误。"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "预期2（每节课上课时长）四个判点全过：①默认值：进页未改前 tv_lesson_duration=50分钟（evidence/case178/step10_timeslot_top.txt，与预期5 快照同源）。②弹框可选范围：点 layout_lesson_duration(1920,411) 弹出标题「每节课上课时长（分钟）」滚轮弹框（滚轮是 Canvas，树里只有 button2=取消@(1619,1720)、button1=确定@(2220,1720)），逐格 OCR 探边界：5 分钟步进；向下探到 30（step06/step07：center=30，其下为 35/40），再往反方向翻一格 center=120（step08_range120：center=120，其上 115/110、其下 30/35）→ 30 与 120 都可选，不存在 25、125 等越界值，即范围 30~120 分钟、步进 5、滚轮循环。③选值点确定后落库：拨到 40 点「确定」→ 页面 tv_lesson_duration=40分钟，各节课时间自动重算（第1节08:00-08:40、第2节08:50-09:30、第3节09:40-10:20、第4节10:30-11:10、第5节14:00-14:40，step25）；重开弹框滚轮回显高亮=40（step27）。④改选后点取消不修改：弹框内改选到 45（step28/29 OCR 确认 center=45）→ 点「取消」→ 页面仍为 40分钟、节课时间未变（step30）。注：按钮实际文案是「确定」，用例原文写「完成」，功能一致。跑完已把时长还原为默认 50分钟（step32 滚轮回显 50 → step33 页面 50分钟、第1节回到 08:00-08:50）。"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "预期3（课间休息时长）四个判点全过：①默认值：未改前 tv_break_duration=10分钟（step10 快照）。②弹框可选范围：点 layout_break_duration(1920,582) 弹出标题「课间休息时长（分钟）」滚轮弹框（同样只有 button1=确定 / button2=取消）；首次打开 center=10，其上=5、其下=15/20，5 的再上一格为空 → 5 是最小值、不存在 0；连拨到 center=30 时其下两格为空（step36/38：可见 20、25、30）→ 30 是最大值、不存在 35；步进 5 分钟，即范围 5~30。③选值点确定后落库：选 30 点「确定」→ 页面 tv_break_duration=30分钟，课间自动重算（第1节08:00-08:50、第2节09:20-10:10、第3节10:40-11:30、第4节12:00-12:50，step37）；重开弹框滚轮回显高亮=30（step38）。④改选后点取消不修改：弹框内改选到 25（step39 OCR center=25）→ 点「取消」→ 页面仍为 30分钟、节课时间未变（step40，本次勾选当帧）。"
+    note: ""
+  - expect_id: 4
+    status: "PASS"
+    actual: "预期4（上午/下午/晚上课程节数，默认各4节，可改到最少0节，只验一个时段）：①默认值：进页未改前 tv_morning_slot_count=4节、tv_afternoon_slot_count=4节、tv_evening_slot_count=4节（step10/step13/step44 full 树），节数从 1 到 12 连续编号（第1~4节上午 08:00-11:50、第5~8节下午 14:00-17:50、第9~12节晚上 19:00-22:50）。②修改入口：节数文本 tv_morning_slot_count 本身不可点，改节数靠每个时段头部的 删除 btn_remove_morning_slot@(3410,813) / 新建 btn_add_morning_slot@(3624,813) 图标按钮，一次增减一节（无滚轮弹框）。③按用例只改上午：连点删除 4→3（第1步：上午 3节，下午第5节起编号即时改为第4节，说明节次跨时段连续重排）→3→2→1→0；0 节时：「上午课程」标题行与删除/新建按钮仍在、其下节次列表整段消失（无占位、无报错弹窗），删除按钮未置灰（full 树 clickable=true）。④下界保护：0 节时再点删除 → toast「上午课程已经没有节次了」，仍为 0 节，不能减到负数（step48）。⑤0 节可保存：0 节状态点右上「完成」(save_view) → 正常返回 EditTimetableActivity，无拦截无报错；再重进课程时间设置仍显示上午课程 0节、下午 4节（14:00-14:50 起编为第1节）、晚上 4节（step49/step50，本次勾选当帧）。当前正在按用例要求把上午节数还原为 4 节（下一步连点新建 4 次并核对时间），还原结果见 summary。"
+    note: ""
+  - expect_id: 6
+    status: "PASS"
+    actual: "点第1节 → 弹框标题「上午课程 第1节」，弹框内为上课/下课 时间滚轮（上课时·上课分·下课时·下课分 四列 Canvas，非文本控件），回显 08|00|08|50，与已设置的上课时长50分钟一致（下课=上课+时长）。改分 00→01 点确定 → 弹框询问「是否根据课程时长和休息时长自动调整其他课程？」（取消/确定）→ 点确定：第1节变 08:01-08:50，其他节次因本就等于「上节下课+10分钟休息」而未变。再把时长拉长到 08:00-09:50 点确定→询问框点确定：其他课程自动调整 第2节09:00→10:00-10:50、第3节10:00→11:00-11:50、第4节11:00→12:00-12:50（按50分钟时长+10分钟休息平移），下午第5节14:00-14:50 不变；询问框点取消（第1节改成08:00-10:50）：第1节时间已改，其他课程保持 10:00/11:00/12:00 不动（不调整）。两个分支均已验证；现已把第1节还原为 08:00-08:50 并再次点确定自动调整，页面回到默认 08:00-08:50/09:00-09:50/10:00-10:50/11:00-11:50、时长50分钟、休息10分钟。"
+    note: ""
+  - expect_id: 7
+    status: "PASS"
+    actual: "EditTimetableActivity 有「课程提醒时间」项（rid=layout_default_reminder），当前显示「上课前5分钟」。点开为单选列表弹框（标题 课程提醒时间），共5个选项：不提醒 / 任务发生时 / 5分钟前 / 15分钟前 / 30分钟前，初始 checked=true 落在「5分钟前」。点「15分钟前」→ 弹框关闭并立即生效，字段变「上课前15分钟」；重开弹框「15分钟前」checked=true（回显正确，弹框只有「取消」按钮，无「完成」，即选项点击即改）。再点「5分钟前」还原 → 字段回到「上课前5分钟」（已复验）。注意：G177课表 建表时提醒就是「上课前5分钟」，现场显示与用例默认值一致，因此无法区分这是产品默认值还是沿用建表时所选值。"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
+    why: 打开更多菜单，找课程表入口
+    via: rid=iv_more
+    expect: rid=item_title
+    in_page: true
+  - n: 2
     why: 进入课程表页
     via: text=课程表
     expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
-  - n: 2
-    why: 手动新建课程表，进入基本信息编辑页（用例前提）
-    via: rid=action_add_schedule
-    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
   - n: 3
-    why: 步骤1 点击课程时间设置，进入课程时间设置页
-    via: rid=layout_time_settings
-    expect: activity=com.zui.calendar.feature.timetable.management.TimeSlotSettingsActivity
+    why: 找课程表基本信息编辑页入口
+    via: rid=action_curriculum_table_settings
+    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
   - n: 4
-    why: 步骤2 点开每节课上课时长弹框
+    why: 进入课程表编辑（基本信息编辑页）
+    via: rid=action_schedule
+    expect: rid=bottom_bar
+    in_page: true
+  - n: 5
+    why: 退出编辑模式（那是删除/设为当前，不是基本信息编辑页）
+    via: rid=action_schedule
+    expect: desc=编辑
+    in_page: true
+  - n: 6
+    why: 点课表卡片右侧「设置」进入 G177课表 基本信息编辑页
+    via: rid=tv_schedule_info
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
+  - n: 7
+    why: 重开弹框验证 40 分钟回显
     via: rid=layout_lesson_duration
     expect: rid=alertTitle
     in_page: true
-  - n: 5
-    why: 重开弹框还原 10 分钟
+  - n: 8
+    why: 重开弹框验证 30 回显
     via: rid=layout_break_duration
     expect: rid=alertTitle
     in_page: true
-  - n: 6
-    why: 步骤4 上午节数 4→3
+  - n: 9
+    why: 上午节数 4→3
     via: rid=btn_remove_morning_slot
     expect: rid=btn_add_evening_slot
     in_page: true
-  - n: 7
-    why: 上午节数 3→1
+  - n: 10
+    why: 上午节数 3→0，观察 0 节时的表现
     via: rid=btn_remove_morning_slot
     expect: rid=ll_evening_slots
     in_page: true
-  - n: 8
-    why: 重开第1节弹框，验证询问框点确定会级联调整其他课
-    via: rid=item_container
-    expect: rid=alertTitle
-    in_page: true
-  - n: 9
-    why: 重建 4 节，回到默认 08:00–11:50
+  - n: 11
+    why: 上午节数还原 0→4
     via: rid=btn_add_morning_slot
     expect: rid=ll_morning_slots
     in_page: true
-  - n: 10
-    why: 改选 15分钟前，验证可修改提醒时间
-    via: rid=text1,text=15分钟前
+  - n: 12
+    why: 再开第1节弹框，走取消分支
+    via: rid=item_container
+    expect: rid=alertTitle
+    in_page: true
+  - n: 13
+    why: 保存还原后的课程时间设置，返回基本信息编辑页
+    via: rid=save_view
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
+  - n: 14
+    why: 预期7：修改提醒时间为15分钟前
+    via: text=15分钟前
     expect: rid=action_save
     in_page: true
-  - n: 11
-    why: 重开提醒弹框还原 5分钟前
+  - n: 15
+    why: 重开弹框确认回显选中15分钟前
     via: rid=layout_default_reminder
     expect: rid=restart
     in_page: true
-  - n: 12
-    why: 还原提醒时间为 5分钟前
-    via: rid=text1,text=5分钟前
+  - n: 16
+    why: 还原提醒时间为5分钟前
+    via: text=5分钟前
     expect: rid=action_save
     in_page: true
+  - n: 17
+    why: 保存基本信息页（提醒已还原5分钟），落库
+    via: rid=save_view
+    expect: rid=alertTitle
+    in_page: true
+  - n: 18
+    why: 还原复验：重进基本信息编辑页
+    via: text=设置
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
+  - n: 19
+    why: 还原复验：课程时间设置页落库值
+    via: rid=layout_time_settings
+    expect: activity=com.zui.calendar.feature.timetable.management.TimeSlotSettingsActivity

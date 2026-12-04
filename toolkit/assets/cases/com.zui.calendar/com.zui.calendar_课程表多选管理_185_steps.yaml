@@ -6,41 +6,76 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_课程表多选管理_185
-source_run: 97f190d3-ea19-4490-b657-55b529e08cfe
-last_run: 2026-12-03T16:09:29.684
+source_run: e754692f-ca09-4164-b970-ce7ef972a205
+last_run: 2026-12-04T14:14:32.899
 verdict: PASS
-step_count: 7
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 10
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "验证1五子项全中（帧185/step01_menu，activity=TimetableListActivity）：①toolbar_title=全部课程表，recyclerView列4个表；②G6B课表A名称后方rid=tv_default_badge text=当前；③每个名称右侧rid=tv_schedule_info text=设置；④右上角勾选按钮rid=action_schedule(desc=编辑) bounds=[3456,150,3600,294]；⑤右上角加号按钮rid=action_add_schedule(desc=添加课程表) bounds=[3600,150,3756,294]"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "点加号后activity=EditTimetableActivity，页面标题texts=新建课程表，含et_schedule_name(课程表名称（必填），空)与save_view(完成)，为新建课程表页面（帧185/step02_plus）"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "两种进入方式均取证：①长按（帧185/step03_longpress）：长按G6B课表A行后4行名称前方均现rid=checkbox_select（A行checked=true，bounds[156,437,228,509]），toolbar_title=编辑；②点右上角勾选按钮（帧185/step04_check）：action_schedule(desc=编辑)点下去后4行同样出现checkbox_select（初始未勾选）。两种多选态checkbox均在tv_schedule_name左侧"
+    note: "【翻转自检】上次(#431·FAIL)：长按列表项 G185课表C 后确实进入管理页（多选页）：顶栏 rid=toolbar_title 文案由「全部课程表」变「编辑」，rid=action_schedule 由「编辑」变「取消」，四行各出现 rid=checkbox_selec；本次判 PASS 的理由：版本未变（两台同为9.1.0.167-2026.11.16-release，同设备HA2FHGF6），不是缺陷被修。上次FAIL是判据错位：历史会话跑的是主Agent改写过的正文，多加了「选中项应变红色边框」这一条磁盘原文不存在的判据，实测无红框所以FAIL；磁盘原文（185.md 验证3-4）只要求「课程表列表名称前方显示多选按钮」。本轮按磁盘原文判，两种进入方式的dump里checkbox_select均实际出现，符合原文。主Agent已声明改写版结论（431/432）作废改记ERROR、不计入用例结论，本轮判据=磁盘原文。"
+  - expect_id: 4
+    status: "PASS"
+    actual: "两种勾选态均复现置灰（本机自己的dump，非引用历史）：①仅勾当前A（帧185/step05_only_cur）：checkbox A checked=true，btn_set_default enabled:false；②勾选多个含当前A+B（帧185/step06_multi）：A、B均checked=true，btn_set_default enabled:false、btn_delete可用。点btn_delete后弹框出现（帧185/step06_delDialog，rid=android:id/message bounds[1410,1183,2430,1261]）：实文案「确定删除此课程表吗？」+按钮「取消」「删除」，语义=提示是否确定删除所选课程表，功能相符（选2项文案仍用单数「此」，如实记录供用例作者参考）。随后点取消，未真删"
+    note: "【翻转自检】上次(#431·FAIL)：已选中第二个课程表 G185课表B（点整行即勾选），dump 里 G185课表C 与 G185课表B 两行的 rid=checkbox_select 均 checked=true，但两项都不显示红色框：android_vision 判定两行；本次判 PASS 的理由：版本未变（同设备HA2FHGF6、9.1.0.167-2026.11.16-release），非缺陷被修。上次FAIL源于改写版正文的伪判据（要求选中项有红色边框、底部出现「设置」按钮——磁盘原文185.md验证5-6只要求：设为当前课程表置灰、显示删除课程表按钮、点击删除弹框提示是否确定删除选择的课程表）。本轮按磁盘原文判：置灰与删除弹框均由本轮自己的dump证实（btn_set_default enabled:false、android:id/message弹框）。主Agent已声明改写版结论（431/432）作废改记ERROR、不计入用例结论；本轮判据=磁盘原文。"
+  - expect_id: 5
+    status: "PASS"
+    actual: "操作7「仅勾选当前课程表以外的任一课程表」：取消勾选A后dump（帧185/step07_noncur）仅B行checkbox_select checked=true（A/D/C无checked属性，A行仍带当前标签tv_default_badge未动），底部bottom_bar内两按钮同时显示且均可用：btn_set_default「设为当前课程表」clickable:true enabled:true（无off属性，对比前帧置灰态enabled:false）、btn_delete「删除课程表」clickable:true enabled:true"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 
+    why: 打开右上角菜单，找课程表入口
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
   - n: 2
-    why: 
+    why: 进入课程表功能页（应为空态）
     via: text=课程表
     expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
   - n: 3
-    why: 
+    why: 手动创建课程表 A
+    via: rid=btnCreateManually
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
+  - n: 4
+    why: 保存课程表A
+    via: rid=save_view
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
+  - n: 5
+    why: 保存课程表D，数据造完
+    via: rid=save_view
+    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
+  - n: 6
+    why: 步骤1：课程表页面点击右上角菜单按钮
     via: rid=action_curriculum_table_settings
     expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
-  - n: 4
-    why: 
+  - n: 7
+    why: 步骤2：点右上角加号按钮
     via: rid=action_add_schedule
     expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
-  - n: 5
-    why: 
+  - n: 8
+    why: 步骤4：点右上角勾选按钮进入多选
     via: rid=action_schedule
     expect: rid=bottom_bar
     in_page: true
-  - n: 6
-    why: 
+  - n: 9
+    why: 操作6：点删除课程表，验确认弹框
     via: rid=btn_delete
     expect: rid=message
     in_page: true
-  - n: 7
-    why: 
+  - n: 10
+    why: 退出多选态，还原列表页
     via: rid=action_schedule
     expect: desc=编辑
     in_page: true
