@@ -75,6 +75,9 @@ def main() -> None:
         crash = check_crash(d, info.get("package"), png.parent)
     except Exception:  # noqa: BLE001
         crash = None
+    # ⚠️ 同 act.py：v 必须在 if 之前初始化，否则正常路径（crash=None）下
+    # 末尾 log_crash_event(crash, v, ...) 会抛 UnboundLocalError。
+    v = None
     if crash and crash.get("new"):
         from logcat import verdict as crash_verdict
         v = crash_verdict(crash)

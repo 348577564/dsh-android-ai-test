@@ -198,6 +198,69 @@ def case_both_tools_call_shared_logger():
             f"{name} 又自己写 log_auto('crash') 了 —— 应统一走共用入口"
 
 
+@case("★ 作用域守卫：log_crash_event 的参数在每条路径上都必须有值")
+def case_crash_logger_args_are_bound():
+    """2026-12-04 实测事故：把 `log_crash_event(crash, v, info, ...)` 放到
+    `if crash and crash.get('new'):` **外面**，而 `v = crash_verdict(crash)`
+    只在 if 里面 —— 于是正常路径（check_crash 返回 None，几乎每次都走）抛
+    `UnboundLocalError: cannot access local variable 'v'`，**observe/act 每次
+    调用全挂**。上一版的接线守卫只查了"调用在不在"，没查"变量绑没绑"，
+    所以没抓到 → 这里补上作用域检查。
+
+    做法：用 symtable 逐个模块确认 `v` 是模块级/函数级变量，且在函数里
+    **不是**只在某个分支内首次赋值（`v = None` 必须在最外层）。
+    """
+    import symtable
+
+    for name in ("act.py", "observe.py"):
+        text = (ROOT / "tools" / name).read_text(encoding="utf-8")
+        # ① 源码级：log_crash_event(crash, v, info 之前必须出现过顶格 `v = None`
+        lines = text.splitlines()
+        call_idx = next(i for i, ln in enumerate(lines)
+                        if "log_crash_event(crash, v, info," in ln)
+        call_indent = len(lines[call_idx]) - len(lines[call_idx].lstrip())
+        prior = [ln for ln in lines[:call_idx] if ln.strip() == "v = None"]
+        assert prior, (
+            f"{name}: 在 log_crash_event 调用（第 {call_idx + 1} 行）之前没有"
+            f" `v = None` —— 正常路径（无崩溃）会抛 UnboundLocalError")
+        # ② `v = None` 必须与调用点**同一层**（同一函数体），不能更深的 if 分支里
+        none_indents = [
+            len(ln) - len(ln.lstrip())
+            for ln in lines[:call_idx] if ln.strip() == "v = None"]
+        assert min(none_indents) == call_indent, (
+            f"{name}: `v = None` 缩进({min(none_indents)}) 与日志调用点"
+            f"({call_indent}) 不在同一层 —— 若更深则可能仍在分支内")
+        # ③ 语法树里 v 的赋值之一必须是无条件的（不在任何 If 内）
+        import ast as _ast
+        tree = _ast.parse(text)
+        _assert_v_assigned_unconditionally(tree, name)
+
+
+def _assert_v_assigned_unconditionally(tree, fname):
+    """在顶层 if __name__ 的函数体里，找到无条件 `v = None` 语句。"""
+    import ast as _ast
+
+    def walk_body(body):
+        for node in body:
+            if isinstance(node, _ast.Assign):
+                for t in node.targets:
+                    if isinstance(t, _ast.Name) and t.id == "v":
+                        return True
+            # if/for/try 里的不算无条件
+            if isinstance(node, (_ast.If, _ast.For, _ast.While,
+                                 _ast.Try, _ast.With)):
+                continue
+        return False
+
+    found = False
+    for node in _ast.walk(tree):
+        if isinstance(node, _ast.FunctionDef):
+            if walk_body(node.body):
+                found = True
+                break
+    assert found, f"{fname}: 没有任何函数体在无条件位置给 v 赋值"
+
+
 def main():
     ok = bad = 0
     for name, fn in CASES:

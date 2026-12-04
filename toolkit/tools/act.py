@@ -602,6 +602,11 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
     failure = None
     crash = check_crash(d, info.get("package"), png.parent)
     alert = None
+    # ⚠️ v 必须在 if 之前初始化：check_crash 返回 None（没检测到崩溃，**这是正常
+    # 路径，几乎每次调用都走这条**）或返回 {"new": False} 时下面的分支不进，
+    # v 不赋值；而末尾 log_crash_event(crash, v, ...) 是**无条件**引用 v ——
+    # 少了这行就是每次 act 都抛 UnboundLocalError（2026-12-04 实测事故）。
+    v = None
     if crash and crash.get("new"):
         from logcat import verdict as crash_verdict
         v = crash_verdict(crash)
