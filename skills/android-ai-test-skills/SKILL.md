@@ -859,7 +859,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 | 情形 | 结论 |
 |---|---|
 | 全部预期都验到且符合 | **PASS** |
-| **验证发生了但没通过**：预期不符 / 预期验不到（试了 2 次、控件不存在、点了没反应）；**会话中出现崩溃/ANR（任何包）** | **FAIL** |
+| **验证发生了但没通过**：预期不符 / 预期验不到（试了 2 次、控件不存在、点了没反应）；**会话中被测/关联包崩溃/ANR**（其它进程崩不改结论，见下） | **FAIL** |
 | **验证没发生**：预置条件造不出来 / 入口进不去 / 页面打不开 / 用户手动终止 | **BLOCKED** |
 | 工具层/环境异常导致会话未完成执行（断连等） | **ERROR** |
 
@@ -869,6 +869,10 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 - 其它进程崩溃 → 不打断执行，**也不改结论**：用例按其预期判定（预期全过就是 PASS）。
   工具已自动落 crash.log + crash 事件，`finish` 会把崩溃汇进 `anomalies` 异常标注
   （列表/详情页有徽章），你在 summary 写一行崩的进程与现象即可
+- `anomalies` 不止崩溃一类：`pass_with_crash`（其它进程崩但结论 PASS）/ `fail_with_crash` /
+  `verdict_flip`（上次 FAIL 这次 PASS）/ `ack_override`（孤儿证据或崩溃词被人工确认）/ 
+  `orphan_evidence`（finish 后又动了设备）/ `tool_retry`（同目标重试过多）。徽章 = 「结论成立，
+  但有值得复查的背景」，不是第五种结论
 - summary 写明崩的包、类型（CRASH/ANR）并附 crash.log 证据路径；工具已自动取证，**不用你读栈**
 - 为什么不是 BLOCKED：BLOCKED 的语义是「没机会验证、没有结论」，会把真实质量信号稀释掉；
   崩溃无论偶发必现都是问题，FAIL 让人复查比 BLOCKED 安全
@@ -890,6 +894,10 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 > - 「没有对上用例清单」—— PASS 的 expect_id 不属于本用例的清单
 > - 「检测到 N 个**被测/关联包**崩溃——不能判 PASS」—— 其它进程崩溃不拦 PASS（会进异常标注）
 > - 「自上一次勾选之后没有产生新的截图/视图树 —— 不能连着打勾。」—— 两次 check 之间没有新的带证据事件，先做一步看一眼
+> - 「检测到孤儿证据（finish 之后又动了设备）——不能收尾」—— finish 后误碰设备留下的帧。确认那几帧不是用例证据后加 `--ack-orphan` 重收（ack 落库可审计）
+> - 「summary 检出疑似崩溃词——请确认后重收」—— summary 转述里带了"崩溃/ANR"字样但会话实际没崩。确认是误报后加 `--ack-crash` 重收；真崩了走 FAIL，别 ack
+>
+> 另外：**没开会话（或会话已收尾）时一切碰设备的动作都会被硬拒**——先 `start`；崩溃终态后确实要续跑，用 `session.py resume --id N --note "确认偶发/已恢复前置"`（写清理由，二次确认）
 
 **没带 `--diag` 开的冒烟 / 探针会话别用 `finish` 收尾，直接 `abandon`**（带了 `--diag` 的不在此列，照常 finish，见下节）。 `finish` 写进去就是结论，
 而 `abandon` **不覆盖已提交的结论**（`session.py` 会回你「会话 #N 已是结论态，
