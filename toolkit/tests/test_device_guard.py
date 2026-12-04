@@ -41,13 +41,14 @@ def _env(tmp: Path) -> dict:
 
 def _py(script: str, tmp: Path, timeout: int = 30):
     return subprocess.run([sys.executable, "-c", script], env=_env(tmp),
-                          capture_output=True, text=True, timeout=timeout)
+                          capture_output=True, text=True, encoding="utf-8",
+                          timeout=timeout)
 
 
 def _cli(tool_name: str, *args: str, tmp: Path, timeout: int = 60):
     return subprocess.run([sys.executable, str(TOOLS / tool_name), *args],
                           env=_env(tmp), capture_output=True, text=True,
-                          timeout=timeout)
+                          encoding="utf-8", timeout=timeout)
 
 
 # ── 脚本模板 ─────────────────────────────────────────────────────
@@ -108,7 +109,8 @@ def case_inherited_fd_cannot_reenter():
         tmp = Path(td)
         holder = subprocess.Popen([sys.executable, "-c", _S_HOLDER],
                                   env=_env(tmp), stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True)
+                                  stderr=subprocess.PIPE, text=True,
+                                  encoding="utf-8")
         try:
             assert holder.stdout.readline().strip() == "HELD"
             # ① 独立 open 的同路径 → 必须拒绝（正常保护）
@@ -125,7 +127,8 @@ def case_inherited_fd_cannot_reenter():
         tmp = Path(td)
         holder = subprocess.Popen([sys.executable, "-c", _S_HOLDER],
                                   env=_env(tmp), stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True)
+                                  stderr=subprocess.PIPE, text=True,
+                                  encoding="utf-8")
         try:
             assert holder.stdout.readline().strip() == "HELD"
             # 直接跑 acquire（不经过会话闸门，专测锁本身）
@@ -147,7 +150,8 @@ def case_lock_contention():
         tmp = Path(td)
         holder = subprocess.Popen([sys.executable, "-c", _S_HOLDER],
                                   env=_env(tmp), stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True)
+                                  stderr=subprocess.PIPE, text=True,
+                                  encoding="utf-8")
         try:
             line = holder.stdout.readline().strip()
             assert line == "HELD", \
@@ -193,6 +197,11 @@ def case_session_required_positive():
             import db as dbm
             d = dbm.SessionDB(str(tmp / "test.db"))
             sid = d.start_session("t", "i", None)
+            # ★ 连接是 threading.local 懒建的，不关 Windows 上临时目录删不掉
+            _conn = getattr(d._local, "conn", None)
+            if _conn is not None:
+                _conn.close()
+                d._local.conn = None
         finally:
             sys.path.remove(str(TOOLS))
         script = _S_SESS_POS.format(tools=TOOLS, db=tmp / "test.db", sid=sid)

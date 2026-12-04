@@ -13,6 +13,8 @@
 只测纯函数 + 临时库，不碰设备。
 """
 import sys
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 import tempfile
 from pathlib import Path
 
@@ -48,10 +50,16 @@ class _Fx:
         self.sid = self.db.start_session("崩溃记账", "i", None)
 
     def __exit__(self, *exc):
-        try:
-            self.db.conn.close()
-        except Exception:  # noqa: BLE001
-            pass
+        # ★ SessionDB 的连接是 threading.local 懒建的，没有 .conn 属性；
+        #   必须从 _local 取，否则 close 抛 AttributeError 被吞、连接保持
+        #   打开，Windows 上临时目录删不掉（WinError 32 另一程序正在使用）。
+        _conn = getattr(getattr(self.db, "_local", None), "conn", None)
+        if _conn is not None:
+            try:
+                _conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.db._local.conn = None
         self._td.cleanup()
 
 
@@ -78,7 +86,7 @@ def _call_logger(fx, crash, caller="act", verdict_msg="进程 system_server 发�
     env["ANDROID_TEST_SESSION_ID"] = str(fx.sid)
     env["PYTHONIOENCODING"] = "utf-8"
     r = subprocess.run([sys.executable, "-c", script, json.dumps(crash)],
-                       env=env, capture_output=True, text=True, timeout=120)
+                       env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, (r.stdout + r.stderr)[:800]
     assert "done" in r.stdout, (r.stdout + r.stderr)[:800]
 

@@ -41,10 +41,16 @@ class _Fx:
         self.db = dbm.SessionDB(str(self.tmp / "test.db"))
 
     def __exit__(self, *exc):
-        try:
-            self.db.conn.close()
-        except Exception:  # noqa: BLE001
-            pass
+        # ★ SessionDB 的连接是 threading.local 懒建的，没有 .conn 属性；
+        #   必须从 _local 取，否则 close 抛 AttributeError 被吞、连接保持
+        #   打开，Windows 上临时目录删不掉（WinError 32 另一程序正在使用）。
+        _conn = getattr(getattr(self.db, "_local", None), "conn", None)
+        if _conn is not None:
+            try:
+                _conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.db._local.conn = None
         try:
             sys.path.remove(str(TOOLS))
         except ValueError:
@@ -58,7 +64,8 @@ def _cli(fx: _Fx, *argv: str, timeout: int = 120):
     env["PYTHONIOENCODING"] = "utf-8"
     env.pop("ANDROID_TEST_SESSION_ID", None)
     return subprocess.run([sys.executable, str(SESSION), *argv], env=env,
-                          capture_output=True, text=True, timeout=timeout)
+                          capture_output=True, text=True, encoding="utf-8",
+                          timeout=timeout)
 
 
 def _touch_orphan(fx: _Fx, name: str = "case999/step01/dump.xml",
