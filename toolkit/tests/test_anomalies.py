@@ -39,10 +39,16 @@ class _Fx:
         self.db = dbm.SessionDB(str(self.tmp / "test.db"))
 
     def __exit__(self, *exc):
-        try:
-            self.db.conn.close()
-        except Exception:  # noqa: BLE001
-            pass
+        # ★ SessionDB 的连接是 threading.local 懒建的，没有 .conn 属性；
+        #   必须从 _local 取，否则 close 抛 AttributeError 被吞、连接保持
+        #   打开，Windows 上临时目录删不掉（WinError 32 另一程序正在使用）。
+        _conn = getattr(getattr(self.db, "_local", None), "conn", None)
+        if _conn is not None:
+            try:
+                _conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.db._local.conn = None
         try:
             sys.path.remove(str(TOOLS))
         except ValueError:
@@ -62,7 +68,7 @@ class _Fx:
     def cli(self, *argv, timeout: int = 120):
         return subprocess.run([sys.executable, str(SESSION), *argv],
                               env=self.env(), capture_output=True, text=True,
-                              timeout=timeout)
+                              encoding="utf-8", timeout=timeout)
 
     def kinds(self, sid):
         rows = self.db._conn().execute(
@@ -95,7 +101,7 @@ def case_emit_logs_tool_fail():
             "common.emit(True, {'note': '成功不落'})\n",
             encoding="utf-8")
         r = subprocess.run([sys.executable, str(script)], env=fx.env(sid),
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
         assert r.returncode == 0, r.stderr[:300]
         tf = [k for k in fx.kinds(sid) if k[0] == "tool_fail"]
         assert len(tf) == 1, f"应只落 1 条 tool_fail，实际 {tf}"
