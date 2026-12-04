@@ -300,12 +300,14 @@ def verdict(crash: dict | None) -> dict:
     规则（用户裁决，2026-12-02 更新）：
       ① **被测/关联包崩溃一次即终止，不再等等看**——偶发崩溃与必现崩溃在
         「已经崩过一次」这件事上没有区别，继续跑只会让后续步骤建立在不可信的环境上；
-      ② **崩溃/ANR 无论崩的是哪个包，结论一律 FAIL**——崩溃是真实质量信号，
-        BLOCKED 会把它稀释成「没有结论」；其它进程崩溃不打断执行，但 finish 硬拒 PASS。
+      ② 被测/关联包崩溃 → 立即终止 + FAIL（崩溃是真实质量信号，不许稀释成 BLOCKED）。
+      ③ 其它进程崩溃（2026-12-04 用户口径修订，替代旧「一律 FAIL」）：
+        不打断执行、**也不改结论** —— 用例按其预期判定；崩溃事实由工具落
+        crash.log + crash 事件，finish 聚合进 anomalies 标注（列表/详情页可见）。
 
     返回 {"blocked": bool, "scope":..., "message":..., "kind":...}
       - blocked=True  → 必须记 FAIL 结论并立即 finish，**停止后续步骤**
-      - blocked=False → 其它进程：不打断执行，但最终结论必须是 FAIL
+      - blocked=False → 其它进程：不打断执行，不改结论（按预期判，异常自动标注）
     """
     if not crash or not crash.get("new"):
         return {"blocked": False, "kind": "none", "message": ""}
@@ -324,13 +326,14 @@ def verdict(crash: dict | None) -> dict:
         }
     return {
         "blocked": False, "scope": scope, "kind": "note",
-        # ★ 2026-12-03 用户裁决：删掉「无关包」这个说法。同一个系统进程崩溃
-        #   连发 4 次还被写成"无关"，等于给执行者递台阶（#282/#367 就是这么
-        #   判成 PASS 的）。崩溃就是崩溃，只描述事实 + 处置。
-        "message": (f"进程 {proc} 发生{what}（已取证 crash.log）。"
-                    f"崩溃无论崩的是哪个包，本会话结论必须是 **FAIL**"
-                    f"（summary 写明崩的进程/包与现象）—— finish 会拒绝 PASS。"
-                    f"可继续验完剩余预期，但结论不能改。"
+        # ★ 2026-12-03 删掉「无关包」这个说法（描述事实+处置，不给递台阶）；
+        # ★ 2026-12-04 口径修订：不再拖结论 —— 崩溃事实全程留痕（crash.log、
+        #   crash 事件、anomalies 标注、webui 徽章），FAIL 只留给真的崩了被测/关联包。
+        "message": (f"进程 {proc} 发生{what}（已取证 crash.log + crash 事件）。"
+                    f"非被测包崩溃（2026-12-04 口径）：**不打断执行、不改结论** —— "
+                    f"本用例按其预期判定，别为它改 FAIL；"
+                    f"finish 会自动记入异常标注（webui 可见），"
+                    f"summary 把崩的进程与现象写成一行人话即可。"
                     + (f" 若设备已软重启/回锁屏，先 system unlock 再继续。"
                        if (crash.get("entry") or {}).get("process") == "system_server"
                        else "")),

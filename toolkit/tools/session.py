@@ -837,7 +837,8 @@ def main() -> None:
                         "不声明则靠首个 observe 回填前台包——但被测 App 崩溃后"
                         "前台会回落到桌面，会把被测包崩溃误判成 other")
     s.add_argument("--related", default="",
-                   help="关联包（逗号分隔），其崩溃同样按 FAIL 处理（崩溃一律 FAIL）；"
+                   help="关联包（逗号分隔），其崩溃按被测包同样处置（终止+FAIL）；"
+                        "其它进程崩溃不改结论、只进异常标注（2026-12-04 口径）；"
                         "权限框宿主默认已含")
     s.add_argument("--no-restart", action="store_true", dest="no_restart",
                    help="跳过冷启动复位。**默认会 force-stop 并冷启动被测包**，"
@@ -1490,17 +1491,21 @@ def main() -> None:
         #   目录不在就不拼（_video_dir=None），并把这件事写进返回，让人看得见。
         _stale_run = bool(_run_id) and run_dir_missing(_run_id)
         _video_dir = None if _stale_run else run_dir_path(_run_id)
-        # ★ 崩溃闸门（用户裁决 2026-12-02）：会话里出现过崩溃/ANR ——
-        #   **无论崩的包与被测是否相关**，本条用例结论一律 FAIL。
-        #   崩溃是真实质量信号，BLOCKED 会把它稀释成「没有结论」；无关包崩溃
-        #   也说明这台设备/版本当时的状态不可信。target/related 崩溃在
-        #   db.finish_session 里已由终态强制 FAIL，这里兜住 other 不终止的场景。
-        _crash_n = db.count_crash_events(sid)
-        if _crash_n and args.status == "PASS":
+        # ★ 崩溃闸门（口径修订 2026-12-04，替代 12-02 的「一律 FAIL」）：
+        #   被测/关联包崩溃 → 会话早已终态化，这里兜住漏网的不许 PASS；
+        #   **其它进程**崩溃 → 不拦 PASS —— 用例按其预期判定，崩溃事实由
+        #   crash 事件 + anomalies 标注 + webui 徽章全程留痕（用户：「112 都
+        #   完成了那就是 PASS，只不过有异常，标记出来」）。
+        #   scope 不明的旧式事件宁可拦下来，不许静默放行。
+        _cs = db.crash_scope_counts(sid)
+        _crash_n = _cs["total"]
+        if _cs["target_related"] + _cs["unknown"] and args.status == "PASS":
             raise SystemExit(
-                "本会话检测到 %d 个崩溃/ANR 事件 —— 无论崩的包与被测是否相关，"
-                "本次都不能判 PASS。结论请改 FAIL，并在 summary 写明崩溃包、"
-                "类型（CRASH/ANR）与 crash.log 证据路径。" % _crash_n)
+                "本会话检测到 %d 个**被测/关联包**崩溃（另有 %d 个 scope 不明）—— "
+                "不能判 PASS。结论请改 FAIL，并在 summary 写明崩溃包、"
+                "类型（CRASH/ANR）与 crash.log 证据路径。"
+                "（其它进程崩溃不拦 PASS，会进异常标注）"
+                % (_cs["target_related"], _cs["unknown"]))
         # ★ 孤儿证据闸门（2026-12-03，#367 事故）：会话窗内 evidence/_orphan
         #   有新增 = 有设备动作没落进任何会话（指针被并发抢走 / 忘 start /
         #   finish 后又操作了设备）。这种会话的事件流大概率 ≠ 实际执行过程，
@@ -1525,9 +1530,10 @@ def main() -> None:
             if _hit and not args.ack_crash:
                 raise SystemExit(
                     "summary 提到崩溃（…%s…）但库里 0 个崩溃事件，却要判 PASS。\n"
-                    "  崩溃一律 FAIL 是铁律（用户裁决 2026-12-02）。两种可能：\n"
-                    "  ① 真崩了但没被抓到（监视器当时不在场）→ 结论改 FAIL；\n"
-                    "  ② 措辞误报 → 加 --ack-crash 重收（ack 会落库，可审计）。" % _hit)
+                    "  崩溃该有事件留痕（#367 教训：监视器不在场时零事件放行）。两种可能：\n"
+                    "  ① 真崩了但没被抓到：崩的是被测/关联包 → 结论改 FAIL；"
+                    "是其它进程 → 结论可按预期判，但请把崩溃写清并加 --ack-crash 重收；\n"
+                    "  ② 措辞误报（如转述\"无崩溃\"）→ 加 --ack-crash 重收（ack 会落库，可审计）。" % _hit)
         # ★ checklist 对账：判 PASS 时清单必须全勾完。
         #   漏勾的预期 = "这条根本没验证" —— 按四态语义那是 BLOCKED，不是 PASS。
         #   放在 finish_session 之前拦：那一步已经会因「PASS 却含非 PASS finding」
@@ -1618,6 +1624,11 @@ def main() -> None:
         crash_n = _crash_n  # PASS 闸门处已算过，直接复用
         stats = db.finding_stats(sid)
         self_check = []
+        if _cs["other"]:
+            self_check.append(
+                "⚠️ 会话含 %d 个其它进程崩溃（%s）—— 按 2026-12-04 口径不拖结论，"
+                "已进异常标注；summary 记得写一行崩溃事实"
+                % (_cs["other"], "、".join(_cs["other_procs"]) or "进程名未记录"))
         # ★ review BUG-7：版本锚点缺失要让 Agent 和 WebUI 都看得见，不能只
         #   在 start 的 notes 里默默记一笔。
         if not (_session_row.get("app_version") or "") and _session_row.get("package"):
@@ -1684,9 +1695,10 @@ def main() -> None:
                "findings": stats, "self_check": self_check,
                "anomalies": _anomalies,
                "reversal_from": _rev_from,
-               "hint": (f"本会话有 {crash_n} 个崩溃/ANR 事件 —— 无论崩的包与被测"
-                         "是否相关，结论都应为 FAIL，报告需附崩溃包与 crash.log 证据路径")
-               if crash_n else "无崩溃事件"}
+               "hint": (f"本会话有 {crash_n} 个崩溃/ANR 事件："
+                         f"被测/关联包 {_cs['target_related']} 个（→FAIL），"
+                         f"其它进程 {_cs['other']} 个（不改结论，已进异常标注）"
+                         if crash_n else "无崩溃事件")}
         out["video_recording"] = _video_result
         # 旧会话（hex12 run_id）的运行目录早已不存在：显式报出来，
         # 免得人以为"录屏没启动"或"证据丢了"，实际是那代记录本来就没有。
@@ -1741,8 +1753,8 @@ def main() -> None:
             raise SystemExit(
                 f'abandon 需要原因：session.py abandon --id {sid} --reason "为什么作废"\n'
                 "  原因会写进 summary —— 不然半年后没人知道这条为什么没结论。")
-        # 崩溃终止过的会话只能落 FAIL（db.finish_session 里写死的规矩：
-        # 崩溃/ANR 无论哪个包一律 FAIL），这里跟着走，
+        # 崩溃终止过的会话只能落 FAIL（终态只由被测/关联包崩溃写入，
+        # db.finish_session 写死；其它进程崩溃不置终态），这里跟着走，
         # 别让人卡在一个想不通的 ValueError 上。
         final = "FAIL" if row.get("terminated") else "ERROR"
         _run_id = row.get("run_id")
@@ -1789,7 +1801,7 @@ def main() -> None:
                       f"（阈值 {args.idle_min:g} 分钟），最后活动 {s['last_activity']}，"
                       f"已记 {s['events']} 个事件")
             try:
-                # 崩溃终止过的只能落 FAIL（finish_session 规矩：崩溃/ANR 一律 FAIL）
+                # 崩溃终止过的只能落 FAIL（终态=被测/关联包崩溃，finish_session 写死）
                 final = "FAIL" if s["terminated"] else "ERROR"
                 _run_id = (db.get_session(s["id"]) or {}).get("run_id")
                 db.finish_session(s["id"], final, reason)

@@ -1,18 +1,21 @@
 # -*- coding: utf-8 -*-
-"""test_crash_verdict —— 崩溃/ANR 一律 FAIL（用户裁决 2026-12-02）。
+"""test_crash_verdict —— 崩溃分级处置（12-02「一律 FAIL」→ 12-04 修订）。
+
+用户裁决 2026-12-04：**被测/关联包**崩溃 → 终止 + FAIL（不变）；
+**其它进程**崩溃 → 不打断执行、**不改结论**（按预期判定），
+崩溃事实进 anomalies 异常标注（#400/#389 型场景：112 全做完 = PASS + 标注）。
 
 钉住三层：
-  ① logcat.verdict() 的处置指令：target/related → 停止 + FAIL 文案；
-     other（无关包）→ 不打断但结论必须 FAIL、finish 拒 PASS；
+  ① logcat.verdict()：target/related → 停止 + FAIL 文案；
+     other → blocked=False 且文案是「不改结论 + 异常标注」，不许再出现「拒绝 PASS」；
   ② db.finish_session：terminated 会话只收 FAIL（BLOCKED 被拒），
      且豁免「FAIL requires a FAIL finding」与录屏完整性检查（防死锁）；
-  ③ CLI finish：crash_events>0 硬拒 PASS（覆盖无关包不终止的场景），
-     无崩溃会话不误伤。
+  ③ CLI finish 的 scope 感知闸门：被测/关联崩（含 scope 不明的旧式事件）
+     硬拒 PASS；**其它进程崩 → PASS 放行且 anomalies 落 crash**；无崩溃不误伤。
 
-为什么必须有这组测试：旧口径是「被测/关联包崩溃→BLOCKED、无关包崩溃→仅记录」，
-无关包崩溃对结论零影响 —— 用户裁决改为「无论哪个包崩，一律 FAIL」后，
-判定散在 verdict 文案、finish_session 终态规则、CLI PASS 闸门三处，
-任何一处回退都会让崩溃会话重新漏成 PASS/BLOCKED。
+为什么必须有这组测试：判定散在 verdict 文案、finish_session 终态规则、
+CLI PASS 闸门、crash_scope_counts 四处，任何一处回退都会让
+「其它进程崩被错拉成 FAIL」或「被测包崩漏成 PASS」。
 """
 import io
 import json
@@ -112,12 +115,13 @@ def t_verdict_related():
     assert "--status BLOCKED" not in v["message"], v["message"]
 
 
-@case("★ verdict：无关包崩溃 → 不打断（blocked=False）但文案明说结论必须 FAIL")
+@case("★ verdict：其它进程崩溃 → 不打断、不改结论（12-04 口径），文案指路异常标注")
 def t_verdict_other():
     v = LC.verdict(_crash("other", proc="com.some.other"))
     assert v["blocked"] is False and v["kind"] == "note", v
-    assert "FAIL" in v["message"] and "拒绝 PASS" in v["message"], v["message"]
-    assert "com.some.other" in v["message"]
+    assert "不打断执行、不改结论" in v["message"], v["message"]
+    assert "异常标注" in v["message"] and "com.some.other" in v["message"], v["message"]
+    assert "finish 会拒绝 PASS" not in v["message"], "旧铁律文案回潮：" + v["message"]
     assert "BLOCKED" not in v["message"], v["message"]
 
 
@@ -171,18 +175,60 @@ def t_count():
 
 # ─────────────────────── ③ CLI finish 闸门 ───────────────────────
 
-@case("★ CLI：有崩溃事件的会话 finish PASS → 硬拒，文案点名崩溃")
+@case("★ CLI：被测/关联包崩溃的会话 finish PASS → 硬拒，文案点名被测包")
 def t_cli_pass_rejected():
     with _Fx() as fx:
         sid = fx.db.start_session("t", "自由文本")
         fx.db.set_package(sid, "com.zui.calendar")
         fx.db.log_event(sid, "act", "act tap", "崩了",
-                        {"crash_detected": True, "crash": {"scope": "other"}})
+                        {"crash_detected": True, "crash": {"scope": "target"}})
         (fx.tmp / "current_session").write_text(str(sid), encoding="utf-8")
         r = _cli(fx, "finish", "--status", "PASS", "--summary", "全过了")
         blob = (r.stdout or "") + (r.stderr or "")
         assert r.returncode != 0, blob[-400:]
-        assert "个崩溃/ANR 事件" in blob and "不能判 PASS" in blob, blob[-400:]
+        assert "被测/关联包" in blob and "不能判 PASS" in blob, blob[-400:]
+
+
+@case("★ CLI：其它进程崩溃 → PASS 放行，crash 进异常标注（12-04 口径核心）")
+def t_cli_other_crash_pass_ok():
+    with _Fx() as fx:
+        sid = fx.db.start_session("t", "自由文本")
+        fx.db.set_package(sid, "com.zui.calendar")
+        fx.db.log_event(sid, "crash", "act crash", "⚠️system_server 崩了",
+                        {"scope": "other", "entry": {"process": "system_server"},
+                         "crash_detected": True})
+        png = ROOT / "storage" / "tmp" / "_crash_pass_evidence.png"
+        png.parent.mkdir(parents=True, exist_ok=True)
+        png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+        try:
+            ev = fx.db.log_event(sid, "act", "act tap", "带证据的一步", {"a": 1},
+                                 evidence="storage/tmp/_crash_pass_evidence.png")
+            fx.db.add_finding(sid, "PASS", expect="预期1 演示", actual="通过",
+                              event_ids=[ev])
+            (fx.tmp / "current_session").write_text(str(sid), encoding="utf-8")
+            r = _cli(fx, "finish", "--status", "PASS", "--summary", "预期全过")
+            blob = (r.stdout or "") + (r.stderr or "")
+            assert r.returncode == 0, blob[-400:]
+            out = json.loads(r.stdout.strip().splitlines()[-1])
+            assert out["ok"] is True, out
+            assert any(a.get("type") == "crash" for a in out["anomalies"]), out["anomalies"]
+            assert out["crash_events"] == 1, out
+        finally:
+            png.unlink(missing_ok=True)
+
+
+@case("CLI：scope 不明的崩溃事件 → 仍拦 PASS（宁可拦下给人看）")
+def t_cli_unknown_scope_rejected():
+    with _Fx() as fx:
+        sid = fx.db.start_session("t", "自由文本")
+        fx.db.set_package(sid, "com.zui.calendar")
+        fx.db.log_event(sid, "act", "act tap", "崩了但没带 scope",
+                        {"crash_detected": True, "crash": {}})
+        (fx.tmp / "current_session").write_text(str(sid), encoding="utf-8")
+        r = _cli(fx, "finish", "--status", "PASS", "--summary", "全过了")
+        blob = (r.stdout or "") + (r.stderr or "")
+        assert r.returncode != 0, blob[-400:]
+        assert "不能判 PASS" in blob, blob[-400:]
 
 
 @case("★ CLI：崩溃终止的会话 finish FAIL → 放行，返回带 crash_events 与 FAIL hint")

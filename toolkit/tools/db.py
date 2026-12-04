@@ -1192,6 +1192,52 @@ class SessionDB:
         except sqlite3.Error:
             return {}
 
+    def crash_scope_counts(self, session_id: int) -> dict:
+        """崩溃事件按 scope 分桶 —— 2026-12-04 口径修订的执行层依据。
+
+        用户裁决：被测/关联包崩溃 → 结论必须 FAIL；**其它进程**崩溃 → 不打断
+        执行也不拖结论，按预期判定，崩溃由 anomalies 的 crash 标注留痕。
+        finish 的 PASS 闸门据此只拦 target/related（unknown 是旧数据/异常形状，
+        宁可拦下来让人看一眼，不许静默放行）。
+
+        返回 {"target_related": n, "other": n, "unknown": n,
+              "other_procs": [...], "total": n}
+        计数单位是**一次崩溃**：新数据 kind='crash' 事件每崩一条（log_crash_event
+        唯一入口）；没有这类事件的旧会话退回 act/observe 的 crash_detected
+        （按 call_id 去重，避免同一次崩被 act 事件与后补事件双计）。
+        """
+        conn = self._conn()
+        out = {"target_related": 0, "other": 0, "unknown": 0, "other_procs": []}
+        rows = conn.execute(
+            "SELECT json_extract(data_json,'$.scope') AS sc,"
+            "       json_extract(data_json,'$.entry.process') AS pr"
+            " FROM events WHERE session_id=? AND kind='crash'",
+            (session_id,)).fetchall()
+        if not rows:
+            seen: set = set()
+            for sc, pr, cid in conn.execute(
+                    "SELECT json_extract(data_json,'$.crash.scope'),"
+                    "       json_extract(data_json,'$.crash.process'),"
+                    "       call_id FROM events"
+                    " WHERE session_id=? AND data_json LIKE '%crash_detected%'",
+                    (session_id,)):
+                key = cid or f"{sc}{pr}{len(seen)}"
+                if key in seen:
+                    continue
+                seen.add(key)
+                rows.append((sc, pr))
+        for sc, pr in rows:
+            if sc in ("target", "related"):
+                out["target_related"] += 1
+            elif sc == "other":
+                out["other"] += 1
+                if pr and pr not in out["other_procs"]:
+                    out["other_procs"].append(pr)
+            else:
+                out["unknown"] += 1
+        out["total"] = out["target_related"] + out["other"] + out["unknown"]
+        return out
+
     def count_crash_events(self, session_id: int) -> int:
         """本会话的崩溃/ANR 次数 —— **唯一口径：数 `kind='crash'` 事件**。
 

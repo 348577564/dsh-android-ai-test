@@ -517,7 +517,7 @@ async function viewSessions() {
       <input type="search" id="rec-search" class="rec-search" placeholder="按标题或结论搜索…"
         value="${esc(recQuery)}" title="按标题或结论模糊匹配（不区分大小写），停止输入 1 秒自动搜索">
       <div class="sub rec-stats">正式测试 <b>${testN}</b> 条${diagN ? ` · 验证/调试 <b>${diagN}</b> 条（默认不显示）` : ""}${
-        q ? ` · 搜索"${esc(recQuery.trim())}"命中 <b>${matched.length}</b> 条` : ""}${fcount}${rcount}${acount}${an.annotated ? ` · ⚠异常标注 <b>${an.annotated}</b>（崩致失败 ${an.fail_with_crash} · 带崩放行 ${an.pass_with_crash} · 翻转 ${an.verdict_flip}）` : ""}</div>
+        q ? ` · 搜索"${esc(recQuery.trim())}"命中 <b>${matched.length}</b> 条` : ""}${fcount}${rcount}${acount}${an.annotated ? ` · ⚠异常标注 <b>${an.annotated}</b>（带崩失败 ${an.fail_with_crash} · 带崩通过 ${an.pass_with_crash} · 翻转 ${an.verdict_flip}）` : ""}</div>
       ${diagN ? `<label class="chk"><input type="checkbox" id="show-diag"${showDiag ? " checked" : ""}>显示验证记录</label>` : ""}
       <button class="ghost sm theme-toggle" data-theme-toggle title="切换浅色/深色主题">🌙 深色</button>
     </div>
