@@ -255,6 +255,18 @@ def _open_db() -> SessionDB | None:
         return None
 
 
+def _parse_anomalies(v) -> list:
+    """sessions.anomalies 库里是 JSON 字符串（tools/db.py set_anomalies 写入）；
+    统一解析成 list 再下发，前端不用自己 JSON.parse 字符串。坏值→[]。"""
+    if isinstance(v, list):
+        return v
+    try:
+        items = json.loads(v or "[]")
+    except (ValueError, TypeError):
+        return []
+    return items if isinstance(items, list) else []
+
+
 def all_sessions(include: tuple[str, ...] | None = None,
                   kind: str | None = "test",
                   statuses: list[str] | None = None) -> list[dict]:
@@ -276,6 +288,7 @@ def all_sessions(include: tuple[str, ...] | None = None,
         r["local_id"] = r.get("id")
         r["run_id"] = r.get("run_id") or ""
         r["has_video"] = _run_has_video(r["run_id"])
+        r["anomalies"] = _parse_anomalies(r.get("anomalies"))
         out.append(r)
     out.sort(key=lambda r: str(r.get("started_at") or ""), reverse=True)
     # 结论筛选（前端「按结论筛选」多选按钮 → URL ?status=PASS&status=FAIL）
@@ -301,6 +314,7 @@ def session_detail(sid: str, include_events: bool = True) -> dict | None:
         return None
     s = dict(s)
     s["local_id"] = s.get("id")
+    s["anomalies"] = _parse_anomalies(s.get("anomalies"))
     s["run_id"] = s.get("run_id") or _rid or ""
     s["stale_run_id"] = run_dir_missing(s.get("run_id"))
     s["has_video"] = _run_has_video(s.get("run_id"))
@@ -386,6 +400,12 @@ def session_stats_all() -> dict:
     agg["total"] += int(st.get("total") or 0)
     for src, dst in KEYMAP.items():
         agg[dst] += int(st.get(src) or 0)
+    # ★ 异常分层（db.session_stats 的 anomaly 键）：崩致失败 vs 功能失败、
+    #   带崩放行的 PASS（红旗）、结论翻转。历史不回填 → 只对新收尾会话准确。
+    a = st.get("anomaly") or {}
+    agg["anomaly"] = {k: int(a.get(k) or 0) for k in
+                      ("fail_with_crash", "fail_functional", "pass_with_crash",
+                       "verdict_flip", "annotated")}
     return agg
 
 
