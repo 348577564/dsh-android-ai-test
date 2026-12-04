@@ -4,4 +4,4 @@
       config:
         # 工具层根目录（含 .venv / tools / assets / storage）。
         # 留空时工具会在调用时报「未配置」，不会静默乱猜路径。
-        target: /home/xuyl/dsh-work/dsh-ai-auto-test/toolkit
+        target: D:\dsh\android-ai-test-share\toolkit
