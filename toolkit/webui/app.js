@@ -78,6 +78,15 @@ const anomChip = s => ((s && s.anomalies) || []).length
   ? `<span class="chip ANOM" title="${esc(anomLines(s).join("；"))}">⚠ 异常×${s.anomalies.length}</span>`
   : "";
 const hasAnom = s => ((s && s.anomalies) || []).length > 0;
+// 独立「异常」列：短名紧凑展示，鼠标悬停看逐条明细（anomLines 同徽章 tooltip）
+const ANOM_SHORT = { crash: "崩溃", verdict_flip: "翻转", ack_override: "人工放行",
+  orphan_evidence: "孤儿证据", llm_error: "模型挂", tool_retry: "重试" };
+const anomCell = s => {
+  const a = (s && s.anomalies) || [];
+  if (!a.length) return `<span class="c-anom"><span class="muted">—</span></span>`;
+  const names = a.map(x => esc(ANOM_SHORT[x.type] || x.type || "异常")).join("·");
+  return `<span class="c-anom" title="${esc(anomLines(s).join("；"))}"><span class="chip ANOM">${names}</span></span>`;
+};
 
 /* 标准时间展示：ISO(含毫秒/无时区) → YYYY-MM-DD HH:MM:SS
    后端存的是本地时间 isoformat（如 2026-09-21T18:57:09.517），
@@ -532,6 +541,7 @@ async function viewSessions() {
         <span class="c-id">#</span>
         <span class="c-title">标题</span>
         <span class="c-status">结论</span>
+        <span class="c-anom">异常</span>
         <span class="c-pkg">模块</span>
         <span class="c-start">开始时间</span>
         <span class="c-dur">耗时</span>
@@ -546,7 +556,8 @@ async function viewSessions() {
             ${s.kind === "diag" ? '<span class="tag-diag">验证</span>' : ""}
             <a class="row-link" data-id="${esc(s.id)}">${esc(s.title || `会话 #${s.id}`)}</a>
           </span>
-          <span class="c-status">${statusChip(s.status)} ${reversalChip(s)} ${anomChip(s)}</span>
+          <span class="c-status">${statusChip(s.status)} ${reversalChip(s)}</span>
+          ${anomCell(s)}
           <span class="c-pkg" title="${esc(s.package || "")}">${esc(pkgShort(s.package))}</span>
           <span class="c-start">${esc(fmtTime(s.started_at))}</span>
           <span class="c-dur">${fmtDuration(s.duration_seconds)}</span>
