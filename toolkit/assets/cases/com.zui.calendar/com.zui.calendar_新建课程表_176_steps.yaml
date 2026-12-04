@@ -6,36 +6,63 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_新建课程表_176
-source_run: 2408727b-513e-43da-8f90-967ab8adb859
-last_run: 2026-11-27T13:59:28.864
+source_run: 6fa34f82-61ae-4a4b-9741-27711e40d823
+last_run: 2026-12-02T18:44:30.080
 verdict: FAIL
-step_count: 6
-start_from: activity=com.zui.calendar.AllInOneActivity
+step_count: 12
+start_from: activity=com.zui.calendar.feature.timetable.widget.TimetableGuideActivity
 steps:
   - n: 1
+    why: 关掉清数据后首次出现的课程表引导临时弹窗
+    via: rid=timetable_guide_button
+    expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 2
     why: 步骤1：点日历首页右上角更多按钮
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
-  - n: 2
-    why: 步骤1：更多菜单选择「课程表」，打开课程表页面
-    via: text=课程表
-    expect: activity=com.zui.calendar.timetable.display.TimetableActivity
   - n: 3
-    why: 步骤2：点「手动创建课程表」，进入基本信息编辑页
-    via: rid=btnCreateManually,text=手动创建课程表
-    expect: activity=com.zui.calendar.timetable.management.EditTimetableActivity
+    why: 步骤1：选择课程表
+    via: text=课程表
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
   - n: 4
-    why: 步骤3（续）：填名称后点「完成」，应用信息到空课程表
-    via: rid=save_view,text=完成
-    expect: activity=com.zui.calendar.timetable.display.TimetableActivity
+    why: 步骤2：点手动创建课程表
+    via: rid=btnCreateManually
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
   - n: 5
-    why: 预期5：点开「上课时间」看可选范围（第x~x节）
-    via: rid=llCourseTime,text=上课时间
+    why: 步骤3：填好必填名称后再点完成，保存并进入空课程表
+    via: rid=save_view
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
+  - n: 6
+    why: 步骤4：第一个小节无加号图标，改点小节格子本身（用例意图=从第一个小节添加课程）
+    via: rid=cv_empty_content
+    expect: rid=iv_add_hint
+    in_page: true
+  - n: 7
+    why: 第2次尝试：再点第一个小节格子（加长稳定等待），确认是否能进入添加课程/编辑表单
+    via: rid=cv_empty_content
+    expect: activity=com.zui.calendar.feature.timetable.course.EditCourseActivity
+  - n: 8
+    why: 预期5：核对「上课时间（第x～x节）」选择器形态与可选范围
+    via: rid=llCourseTime
     expect: rid=npTitle
     in_page: true
-  - n: 6
-    why: 预期5：点开「上课周数」看可选周数范围（用例称最多24周）
-    via: rid=llCourseWeeks,text=上课周数
+  - n: 9
+    why: 预期5：核对上课周数选择器（默认第1-20周，规格上限 24 周）
+    via: rid=llCourseWeeks
     expect: rid=dialog_title
+    in_page: true
+  - n: 10
+    why: 预期5：核对课程背景色可选颜色数量（规格 10 种）
+    via: rid=llCourseColor
+    expect: rid=alertTitle
+    in_page: true
+  - n: 11
+    why: 进课程表设置核对学期总周数上限（验证「最多24周」规格）
+    via: rid=action_curriculum_table_settings
+    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
+  - n: 12
+    why: 打开学期总周数选择器，读可选最大值
+    via: rid=layout_total_weeks
+    expect: rid=alertTitle
     in_page: true

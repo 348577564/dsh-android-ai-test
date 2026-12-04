@@ -6,49 +6,41 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_抢火车票_69
-source_run: storage
-last_run: 2026-11-16T14:53:16.958
+source_run: 486354b8-c9b8-42ed-b001-992e28cfc6e6
+last_run: 2026-12-03T10:38:05.603
 verdict: FAIL
-step_count: 9
+step_count: 7
 start_from: activity=com.zui.calendar.settings.GeneralSettingsActivity
 steps:
   - n: 1
-    why: 点该行下半部进入抢火车票设置子页
-    via: text=抢火车票设置/暂不显示行
-    expect: activity=com.zui.calendar.settings.GrabVoteSettingsActivity
+    why: 开工前先取证「按照农历显示」当前开关值（改动之前，供收尾还原）
+    via: text=日历内容显示
+    expect: activity=com.zui.calendar.settings.common.LenovoSettingsActivity
   - n: 2
-    why: 再次打开启程弹框，验证此前丢弃是否因与返程冲突
-    via: rid=voteTimePickerGo
-    expect: rid=button_divider2
-    in_page: true
+    why: 用例步骤2：打开抢火车票设置（默认态，改动之前取证）
+    via: text=抢火车票设置
+    expect: activity=com.zui.calendar.settings.ticket.GrabVoteSettingsActivity
   - n: 3
-    why: 打开返程弹框，试把返程改到早于启程
+    why: 打开返程时间选择弹框
     via: rid=voteTimePickerBack
     expect: rid=button_divider2
     in_page: true
   - n: 4
-    why: 确定提交返程11/16（早于启程11/20），看有无提示
+    why: 再次打开启程时间弹框（返程已设为2027-01-20）
+    via: rid=voteTimePickerGo
+    expect: rid=button_divider2
+    in_page: true
+  - n: 5
+    why: 确定返程=2027-01-10（早于启程），取提示文案与形态
     via: rid=right_button
     expect: rid=festival_checkbox
     in_page: true
-  - n: 5
-    why: 还原设置：进菜单
+  - n: 6
+    why: 回设置页还原抢火车票设置（同时做角标因果对照）
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
-  - n: 6
+  - n: 7
     why: 进设置页
     via: text=设置
     expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
-  - n: 7
-    why: 菜单中选择设置
-    via: text=设置
-    expect: activity=com.zui.calendar.AllInOneActivity
-  - n: 8
-    why: 进抢火车票设置子页
-    via: text=抢火车票设置/按往返日期显示抢票行
-    expect: activity=com.zui.calendar.settings.GrabVoteSettingsActivity
-  - n: 9
-    why: 关闭设置回首页，留干净现场
-    via: text=关闭
-    expect: activity=com.zui.calendar.AllInOneActivity

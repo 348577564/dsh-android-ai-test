@@ -6,56 +6,50 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_课程表信息编辑_177
-source_run: storage
-last_run: 2026-11-06T03:35:53.229
+source_run: b6385ac5-915d-4109-9716-a93689fd39c2
+last_run: 2026-12-02T18:55:33.740
 verdict: PASS
-step_count: 10
+step_count: 9
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 打开右上角菜单，进入课程表
+    why: 打开更多菜单，找课程表入口
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
   - n: 2
-    why: 进入全部课程表列表，再进课程表基本信息编辑页
-    via: rid=action_curriculum_table_settings
-    expect: activity=com.zui.calendar.timetable.management.TimetableListActivity
+    why: 进入课程表页
+    via: text=课程表
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
   - n: 3
-    why: 177 步骤1：点击课程表名称，验证可编辑并弹出键盘
-    via: rid=et_schedule_name,text=176课程表A
-    expect: rid=insertion_handle
-    in_page: true
+    why: 进入课程表列表/设置页
+    via: rid=action_curriculum_table_settings
+    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
   - n: 4
-    why: 177 步骤2：点击学期开始时间，验证调起系统日期弹框
-    via: rid=layout_semester_start_date,text=学期开始时间
+    why: 新建课程表，进入基本信息编辑页
+    via: rid=action_add_schedule
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
+  - n: 5
+    why: 点击学期开始时间，看是否调用系统日期弹框（预期2）
+    via: rid=layout_semester_start_date
     expect: rid=button_divider2
     in_page: true
-  - n: 5
-    why: 关闭系统日期弹框，不做修改
+  - n: 6
+    why: 取消日期弹框，不改开学日期
     via: rid=left_button,text=取消
     expect: rid=action_save
     in_page: true
-  - n: 6
-    why: 177 步骤3：点击当前周数，验证可修改
+  - n: 7
+    why: 点击当前周数，验证可修改（预期3）
     via: rid=layout_current_week
     expect: rid=alertTitle
     in_page: true
-  - n: 7
-    why: 177 步骤4：点击学期总周数，验证可选择
-    via: rid=layout_total_weeks,text=学期总周数
+  - n: 8
+    why: 点击学期总周数，看弹框可选周数（预期4）
+    via: rid=layout_total_weeks
     expect: rid=alertTitle
     in_page: true
-  - n: 8
-    why: 再次清空名称，验证名称为空时点「完成」是否被拦截
-    via: rid=et_schedule_name
-    expect: rid=insertion_handle
-    in_page: true
   - n: 9
-    why: 回到编辑页，验证「名称有内容时完成可点击并保存返回」
-    via: rid=tv_schedule_info,text=设置
-    expect: activity=com.zui.calendar.timetable.management.EditTimetableActivity
-  - n: 10
-    why: 177 步骤7：名称与学期开始时间都有内容时点完成，验证可点击并生效（值与原值一致，不改变数据）
-    via: rid=save_view,text=完成
-    expect: activity=com.zui.calendar.timetable.management.TimetableListActivity
+    why: 两个必填项都有内容后点击完成，验证可保存（预期7 正向分支）
+    via: rid=save_view
+    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity

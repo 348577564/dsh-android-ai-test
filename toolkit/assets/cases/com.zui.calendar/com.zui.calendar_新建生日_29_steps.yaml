@@ -6,17 +6,49 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_新建生日_29
-source_run: storage
-last_run: 2026-11-05T23:56:30.456
+source_run: 2d31f48b-b50d-4d1c-8298-60c8f8eec7fd
+last_run: 2026-12-02T16:55:26.564
 verdict: PASS
-step_count: 2
+step_count: 9
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 步骤1：新建事件
+    why: 步骤1：点新建按钮
     via: rid=action_add_all_event
-    expect: activity=com.zui.calendar.newbuild.NewBuildActivity
+    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
   - n: 2
-    why: 步骤2：保存显示农历的生日
-    via: rid=save_view,text=完成
+    why: 步骤1：切到「生日」分类，看新建生日表单与焦点/键盘
+    via: text=生日
+    expect: rid=birthdayEtNotes
+    in_page: true
+  - n: 3
+    why: 步骤3：打开生日提醒选择页
+    via: rid=birthdayLlReminder
+    expect: activity=com.zui.calendar.feature.reminder.common.ReminderMultiSelectActivity
+  - n: 4
+    why: 步骤3：点「时间」行设置提醒具体时间
+    via: rid=reminder_time
+    expect: rid=selector_top_divider
+    in_page: true
+  - n: 5
+    why: 点完成保存农历生日事件
+    via: rid=save_view
     expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 6
+    why: 打开生日详情，核对农历显示/提醒时间/电话备注
+    via: text=29农历T2的农历生日
+    expect: activity=com.zui.calendar.feature.birthday.BirthdayDetailActivity
+  - n: 7
+    why: 编辑态打开生日日期弹框（步骤6 切换每年这个时间）
+    via: rid=birthdayLlDate
+    expect: rid=button_divider2
+    in_page: true
+  - n: 8
+    why: 确定（不显示农历 / 忽略年份＝每年10月24日）
+    via: rid=right_button
+    expect: rid=action_menu_view
+    in_page: true
+  - n: 9
+    why: 保存编辑（不显示农历 / 每年）
+    via: rid=save_view
+    expect: activity=com.zui.calendar.feature.birthday.BirthdayDetailActivity

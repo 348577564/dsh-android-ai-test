@@ -6,36 +6,111 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_编辑事件_38
-source_run: storage
-last_run: 2026-11-05T22:45:32.938
+source_run: eb6033c8-bfa5-4367-98e9-88e96f9e1276
+last_run: 2026-12-03T10:25:16.426
 verdict: PASS
-step_count: 6
+step_count: 22
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 用例38步骤1：选择一个已有的日历事件（挑未被 37 占用的全天事件做素材）
-    via: text=用例18全天B
-    expect: activity=com.zui.calendar.event.info.EventsInfoActivity
+    why: 用例38 造基线数据：点主页「+」进新建事件
+    via: rid=action_add_all_event
+    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
   - n: 2
-    why: 用例38步骤1：选择一个已有的日历事件（带起止时间、非重复）
-    via: text=用例四十一超长标题…
-    expect: activity=com.zui.calendar.event.info.EventsInfoActivity
+    why: 用例38：选「日程」分类（字段最全：地点/全天/结束时间），先取表单字段全集
+    via: text=日程
+    expect: rid=busy_layout
+    in_page: true
   - n: 3
-    why: 用例38步骤2：修改开始时间
-    via: rid=start_layout
-    expect: rid=button_divider2
+    why: 用例38 造基线：重复选「每周星期四」
+    via: text=每周星期四
+    expect: rid=action_menu_view
     in_page: true
   - n: 4
-    why: 用例38步骤2：修改提醒
-    via: rid=reminders_row
-    expect: activity=com.zui.calendar.event.options.EventAheadActivity
+    why: 保存基线事件 U38基线日程
+    via: rid=save_view
+    expect: activity=com.zui.calendar.AllInOneActivity
   - n: 5
-    why: 用例38步骤2：修改「我的状态」
-    via: rid=busy_layout
-    expect: rid=restart
-    in_page: true
+    why: 进纵览表确认基线事件已保存并可打开
+    via: text=纵览
+    expect: activity=com.zui.calendar.feature.agenda.NewBuildList
   - n: 6
-    why: 用例38步骤2：修改重复选项
+    why: 纵览表切到「日程」分类，定位 U38基线日程
+    via: text=日程
+    expect: rid=agendaRv
+    in_page: true
+  - n: 7
+    why: 纵览页找搜索/定位入口，避免逐屏翻找 20:25 事件
+    via: rid=iv_more
+    expect: rid=item_title
+    in_page: true
+  - n: 8
+    why: 打开纵览页搜索，定位 U38基线日程
+    via: text=搜索
+    expect: rid=agendaRefreshView
+    in_page: true
+  - n: 9
+    why: 用例38 步骤1：点已有事件，验证跳转事件详情界面
+    via: rid=click_layout,text=U38基线日程
+    expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity
+  - n: 10
+    why: 打开结束时间选择器
+    via: rid=end_layout
+    expect: rid=button_divider2
+    in_page: true
+  - n: 11
+    why: 确定新结束时间
+    via: rid=right_button
+    expect: rid=action_menu_view
+    in_page: true
+  - n: 12
+    why: 打开提醒选择，换一档（非触发档）
+    via: rid=reminders_row
+    expect: activity=com.zui.calendar.feature.event.options.EventAheadActivity
+  - n: 13
+    why: 打开重复规则选择，换一种规则
     via: rid=rrule_layout
     expect: rid=restart
     in_page: true
+  - n: 14
+    why: 重复规则换成 每个工作日
+    via: rid=text1,text=每个工作日
+    expect: rid=action_menu_view
+    in_page: true
+  - n: 15
+    why: 打开重复结束选择
+    via: rid=lasttime_layout
+    expect: activity=com.zui.calendar.feature.event.options.EventLastDateActivity
+  - n: 16
+    why: 打开自定义结束时间日期选择器
+    via: rid=lastLlDate
+    expect: rid=button_divider2
+    in_page: true
+  - n: 17
+    why: 确定自定义结束日期
+    via: rid=right_button
+    expect: rid=lastLlDate
+    in_page: true
+  - n: 18
+    why: 打开我的状态选择
+    via: rid=busy_layout
+    expect: rid=restart
+    in_page: true
+  - n: 19
+    why: 我的状态改为暂定
+    via: rid=text1,text=暂定
+    expect: rid=action_menu_view
+    in_page: true
+  - n: 20
+    why: 保存修改，预期弹重复事件范围选择框
+    via: rid=save_view
+    expect: rid=alertTitle
+    in_page: true
+  - n: 21
+    why: 选「保存对所有事件修改」使整条重复序列生效，便于详情页逐字段比对
+    via: rid=text1,text=保存对所有事件修改
+    expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity
+  - n: 22
+    why: 重新打开事件详情，逐字段复核显示
+    via: rid=click_layout,text=U38基线日程改
+    expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity

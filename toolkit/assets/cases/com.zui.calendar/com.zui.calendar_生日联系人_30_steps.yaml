@@ -6,31 +6,39 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_生日联系人_30
-source_run: storage
-last_run: 2026-11-03T22:30:50.285
-verdict: BLOCKED
-step_count: 5
-start_from: activity=com.zui.calendar.agenda.NewBuildList
+source_run: b81c2609-86ec-46cd-bbde-7cb7e05b5c01
+last_run: 2026-12-03T10:21:00.469
+verdict: FAIL
+step_count: 7
+start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 从纵览返回日历首页
-    via: rid=backtext,text=纵览
-    expect: activity=com.zui.calendar.AllInOneActivity
-  - n: 2
-    why: 新建事件页（用例步骤1「日历-新建生日」入口）
+    why: 进入新建事件页（用例步骤1「日历-新建生日」入口）
     via: rid=action_add_all_event
-    expect: activity=com.zui.calendar.newbuild.NewBuildActivity
-  - n: 3
-    why: 切到生日分类，查看联系人入口（步骤1/2）
-    via: rid=categoryLayout,text=生日
+    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
+  - n: 2
+    why: 切到生日分类，查看「选择联系人」入口
+    via: text=生日
     expect: rid=birthdayEtNotes
     in_page: true
-  - n: 4
-    why: 步骤1/2：点击生日表单右侧的联系人 icon，看是否跳转选择联系人界面
+  - n: 3
+    why: 用例步骤1/2：点姓名行右侧联系人 icon（选择联系人入口）
     via: rid=birthdayIvAddFromContact
     expect: activity=com.android.contacts.activities.ContactSelectionActivity
-  - n: 5
-    why: 先退出搜索态（返回箭头在搜索态被吃掉，点无反应）
-    via: rid=tv_cancle,text=取消
-    expect: rid=cliv_name_textview
+  - n: 4
+    why: 用例步骤3：选择联系人页点击搜索
+    via: rid=menu_search
+    expect: rid=ll_seach_container
     in_page: true
+  - n: 5
+    why: B态：进入新建事件页
+    via: rid=action_add_all_event
+    expect: activity=com.android.contacts.activities.ContactSelectionActivity
+  - n: 6
+    why: 返回日历（B态）
+    via: rid=image_back
+    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
+  - n: 7
+    why: B态（READ_CONTACTS 已撤销）：点选择联系人入口，取"当前页面为空页面"的实际形态；权限框声明走拒绝，避免被
+    via: rid=birthdayIvAddFromContact
+    expect: activity=com.android.permissioncontroller.permission.ui.GrantPermissionsActivity

@@ -6,32 +6,41 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_课程表多选管理_185
-source_run: storage
-last_run: 2026-11-06T04:27:50.105
+source_run: 97f190d3-ea19-4490-b657-55b529e08cfe
+last_run: 2026-12-03T16:09:29.684
 verdict: PASS
-step_count: 5
+step_count: 7
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 打开更多菜单，找课程表入口（用例185步骤1路径）
-    via: rid=iv_more
-    expect: rid=calendarLayout
-    in_page: true
-  - n: 2
-    why: 竖屏下重取坐标，点击更多菜单
+    why: 
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
-  - n: 3
-    why: 进入课程表页
+  - n: 2
+    why: 
     via: text=课程表
-    expect: activity=com.zui.calendar.timetable.display.TimetableActivity
-  - n: 4
-    why: 进入全部课程表列表页（步骤1的目标页）
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
+  - n: 3
+    why: 
     via: rid=action_curriculum_table_settings
-    expect: activity=com.zui.calendar.timetable.management.TimetableListActivity
+    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
+  - n: 4
+    why: 
+    via: rid=action_add_schedule
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
   - n: 5
-    why: 预期6：勾选多个后点删除，确认弹框是否提示是否确定删除选择的课程表
+    why: 
+    via: rid=action_schedule
+    expect: rid=bottom_bar
+    in_page: true
+  - n: 6
+    why: 
     via: rid=btn_delete
     expect: rid=message
+    in_page: true
+  - n: 7
+    why: 
+    via: rid=action_schedule
+    expect: desc=编辑
     in_page: true

@@ -6,37 +6,33 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_课程表信息确认_174
-source_run: storage
-last_run: 2026-11-06T03:24:51.301
-verdict: BLOCKED
-step_count: 6
-start_from: activity=com.zui.calendar.AllInOneActivity
+source_run: 5cb1601c-e828-41d8-8454-5fd82e77a5fc
+last_run: 2026-12-02T18:49:52.622
+verdict: PASS
+step_count: 5
+start_from: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
 steps:
   - n: 1
-    why: 打开更多菜单，进课程表
-    via: rid=iv_more
-    expect: rid=item_title
+    why: 步骤2：查看学期开始时间，点开日期弹框
+    via: rid=layout_semester_start_date
+    expect: rid=button_divider2
     in_page: true
   - n: 2
-    why: 进入课程表页
-    via: text=课程表
-    expect: activity=com.zui.calendar.timetable.display.TimetableActivity
+    why: 取消日期弹框，不改学期开始时间
+    via: rid=left_button
+    expect: rid=action_save
+    in_page: true
   - n: 3
-    why: 打开导入方式弹层，走图库导入
-    via: rid=action_curriculum_table_import
-    expect: rid=tv_import_from_camera
+    why: 步骤3：查看当前周数，点开选择弹框
+    via: rid=layout_current_week
+    expect: rid=alertTitle
     in_page: true
   - n: 4
-    why: 从图库导入，触发 App 提示框
-    via: rid=tv_import_from_gallery
+    why: 步骤4：点击学期总周数，打开选择弹框
+    via: rid=layout_total_weeks
     expect: rid=alertTitle
     in_page: true
   - n: 5
-    why: 同意联想账号服务条款，看是否已有已登录账号
-    via: rid=com_lenovo_lsf_cta_accept,text=同意
-    expect: activity=com.lenovo.lsf.lenovoid.ui.PsLoginActivity
-  - n: 6
-    why: 退出登录页后重试一次「完成」，确认登录门槛是否稳定复现
-    via: rid=btnDone,text=完成
-    expect: rid=alertTitle
-    in_page: true
+    why: 步骤7续：信息完整时点完成，验可点击并保存
+    via: rid=save_view
+    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity

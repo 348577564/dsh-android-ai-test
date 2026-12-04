@@ -1,0 +1,33 @@
+# 自动导出：com.zui.calendar_首页黄历_08 的可复用跳转步骤
+#
+# 只含「锚点明确 + 落点可验 + 非前置」的 tap。
+# 前置条件、造数据、判定都不在这里 —— 那些每次都不一样。
+#
+# 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
+# 注意：这是**上一次**的实测路径，不是唯一正确路径。
+case: com.zui.calendar_首页黄历_08
+source_run: f0975a84-c81b-4af6-8543-5f1142147aed
+last_run: 2026-12-02T19:24:26.543
+verdict: FAIL
+step_count: 4
+start_from: activity=com.zui.calendar.AllInOneActivity
+steps:
+  - n: 1
+    why: 确认主界面「更多」菜单里是否有分享入口（分享按键归属哪个页面）
+    via: rid=iv_more
+    expect: rid=item_title
+    in_page: true
+  - n: 2
+    why: 用例08 步骤3：分享按键在黄历页（主界面更多菜单无分享项），重新进入黄历页
+    via: text=农历十月廿四
+    expect: activity=com.zui.calendar.feature.almanac.AlmanacActivity
+  - n: 3
+    why: 第2次尝试分享按键（首次点击后 com.zui.resolver 崩溃、无面板），确认是否稳定复现
+    via: rid=almanac_action_share
+    expect: rid=alertTitle
+    in_page: true
+  - n: 4
+    why: 关掉 IntentResolver 崩溃弹框，恢复现场
+    via: rid=aerr_close,text=关闭应用
+    expect: rid=action_menu_view
+    in_page: true

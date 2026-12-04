@@ -6,18 +6,42 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_重复结束日期_34
-source_run: storage
-last_run: 2026-11-05T22:20:09.764
+source_run: f40904b1-ac56-43b4-bb3b-c007e1ad6f78
+last_run: 2026-12-02T16:39:27.172
 verdict: PASS
-step_count: 2
-start_from: activity=com.zui.calendar.AllInOneActivity
+step_count: 7
+start_from: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
 steps:
   - n: 1
-    why: 用例34步骤1：打开日历新建一个日程
-    via: rid=action_add_all_event
-    expect: activity=com.zui.calendar.newbuild.NewBuildActivity
+    why: 切日程tab
+    via: text=日程
+    expect: rid=busy_layout
+    in_page: true
   - n: 2
-    why: 用例34步骤2：选择重复，设为非一次性事件
+    why: 步骤2：调起重复弹框
     via: rid=rrule_layout
     expect: rid=restart
     in_page: true
+  - n: 3
+    why: 设置重复=每天（非一次性）
+    via: text=每天
+    expect: rid=action_menu_view
+    in_page: true
+  - n: 4
+    why: 步骤3：进重复结束页
+    via: rid=lasttime_layout
+    expect: activity=com.zui.calendar.feature.event.options.EventLastDateActivity
+  - n: 5
+    why: 点自定义结束时间行调起日期选择
+    via: rid=lastLlDate
+    expect: rid=button_divider2
+    in_page: true
+  - n: 6
+    why: 确定自定义结束日期2027-01-01
+    via: rid=right_button
+    expect: rid=lastLlDate
+    in_page: true
+  - n: 7
+    why: 返回新建表单核对重复结束回显
+    via: text=重复结束
+    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity

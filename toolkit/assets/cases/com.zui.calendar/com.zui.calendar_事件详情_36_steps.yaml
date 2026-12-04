@@ -6,21 +6,36 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_事件详情_36
-source_run: storage
-last_run: 2026-11-05T22:34:05.076
-verdict: PASS
-step_count: 3
+source_run: da1650b9-bcad-481a-93bf-15e0a6b9ab66
+last_run: 2026-12-02T17:38:57.817
+verdict: FAIL
+step_count: 6
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 用例36步骤1：打开一个已有的事件（选带备注的事件）
-    via: text=用例35备注A
-    expect: activity=com.zui.calendar.reminder.ReminderInfoActivity
+    why: 打开右上角更多菜单，进纵览找字段最全的事件
+    via: rid=iv_more
+    expect: rid=item_title
+    in_page: true
   - n: 2
-    why: 用例36步骤1：打开一条日程事件进入事件详情
-    via: text=用例18日程A
-    expect: activity=com.zui.calendar.event.info.EventsInfoActivity
+    why: 进纵览表，按日程分类查找字段最全的事件
+    via: text=纵览
+    expect: activity=com.zui.calendar.feature.agenda.NewBuildList
   - n: 3
-    why: back 键未离开编辑页，改点工具栏返回箭头
+    why: 纵览表切到日程分类，找字段最全的事件
+    via: text=日程
+    expect: rid=agendaRv
+    in_page: true
+  - n: 4
+    why: 打开带位置+备注的事件 test18edit 详情（用例步骤1/2）
+    via: text=test18edit
+    expect: rid=date_left
+    in_page: true
+  - n: 5
+    why: 打开 test18edit（含位置+备注）事件详情（用例步骤1/2）
+    via: text=test18edit
+    expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity
+  - n: 6
+    why: 不保存返回详情页，复核详情各字段（预期2/3）
     via: rid=backtext
-    expect: activity=com.zui.calendar.event.info.EventsInfoActivity
+    expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity

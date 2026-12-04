@@ -6,41 +6,40 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_图库导入新建_170
-source_run: storage
-last_run: 2026-11-06T04:48:56.128
-verdict: BLOCKED
+source_run: 34272550-e82c-4725-b12d-41ee3a56807c
+last_run: 2026-12-03T15:57:47.112
+verdict: PASS
 step_count: 7
-start_from: activity=com.zui.calendar.AllInOneActivity
+start_from: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
 steps:
   - n: 1
-    why: 打开日历菜单，进入课程表
-    via: rid=iv_more
-    expect: rid=item_title
-    in_page: true
-  - n: 2
-    why: 进入课程表页
-    via: text=课程表
-    expect: activity=com.zui.calendar.timetable.display.TimetableActivity
-  - n: 3
-    why: 前提要求：先手动创建一个课程表
-    via: rid=btnCreateManually
-    expect: activity=com.zui.calendar.timetable.management.EditTimetableActivity
-  - n: 4
-    why: 保存课程表（前提：已有课程表）
-    via: rid=save_view
-    expect: activity=com.zui.calendar.timetable.display.TimetableActivity
-  - n: 5
-    why: 步骤1：点右上角「导入课程表」添加按钮
+    why: 步骤1：进入已保存课程表后点右上角添加/导入按钮
     via: rid=action_curriculum_table_import
     expect: rid=tv_import_from_camera
     in_page: true
-  - n: 6
-    why: 步骤2：选择「图库导入」
+  - n: 2
+    why: 步骤2：菜单中选择图库导入
     via: rid=tv_import_from_gallery
     expect: rid=alertTitle
     in_page: true
-  - n: 7
-    why: 步骤3 续：裁剪页点「完成」，触发解析
+  - n: 3
+    why: 步骤3：选择固定课程表图片（第2张缩略图，推测为 timetable_T172.png）
+    via: rid=iv_thumbnail
+    expect: activity=com.zui.calendar.feature.timetable.crop.CropImageActivity
+  - n: 4
+    why: 完成裁剪，触发课程表图片解析
     via: rid=btnDone
-    expect: rid=alertTitle
+    expect: rid=message
     in_page: true
+  - n: 5
+    why: 识别结果确认后进入课程表基本信息页
+    via: rid=btn_next
+    expect: activity=com.zui.calendar.feature.timetable.temp.TempConfirmTimetableActivity
+  - n: 6
+    why: 点击完成，提交新建课程表
+    via: rid=btn_finish
+    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
+  - n: 7
+    why: 打开原有课程表，确认内容未被导入结果覆盖
+    via: rid=tv_schedule_name
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity

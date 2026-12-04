@@ -6,60 +6,64 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_自定义恢复_92
-source_run: storage
-last_run: 2026-11-16T14:26:04.694
-verdict: FAIL
-step_count: 11
-start_from: activity=com.zui.calendar.agenda.NewBuildList
+source_run: 69853b7f-a016-41d6-b59e-a28659038cfb
+last_run: 2026-12-03T22:26:21.619
+verdict: PASS
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 8
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "菜单→设置，前台 activity=com.zui.calendar.settings.GeneralSettingsActivity，设置项列表正常"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "备份与恢复页点「自定义恢复」，前台 activity=com.zui.calendar.data.backup.SelectRestoreActivity，标题「自定义恢复」，列表 3 条：22时27分18秒 / 22时27分53秒 / 22时28分24秒（会话内现场造的前置多条备份）"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "编辑模式：点 edit_menu 后导航栏变 listviewx_cancel「选取项目/已选取1项」+ listviewx_select_all「全选」，底部 restoreLlDeleteLayout「删除」图标，未勾选时节点 off=true 且截图为灰色；勾选一条后标题变「已选取1项」、删除节点 off 消失。点删除弹窗文案「删除所选的记录？」(button2 取消/button1 删除)；点取消→弹窗消失、3 项仍在；点删除→「日历_2026年12月3日_22时27分53秒」从列表消失，剩 2 项。唯一不符：勾选后截图中删除按钮颜色无明显变化（vision 核对），可点判定以节点 off 状态为准"
+    note: ""
+  - expect_id: 4
+    status: "PASS"
+    actual: "选「日历_2026年12月3日_22时27分18秒」弹出「恢复到所选的备份记录？」(取消/确定)，点确定→浮层「正在努力恢复 0.0」约105s后结束回列表（注：全程未见「恢复成功」toast，只有进度浮层）。恢复后日历首页当日事件清单与恢复前完全一致共23条（G20事件C、T19全天改日期×2、纪念日、生日×2、46倒数日T1、G16_0103/0105三条/G16_0115/0118、G15_0110/0125/0520/0615、春节、T18时间段事件 00:32-01:32、34重复日程T3×3），该备份记录覆盖的事件未丢失"
+    note: ""
+start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 基线取证：切到「日程」分类看用户事件
-    via: rid=event_layoutx
-    expect: rid=bottom_layout
+    why: 打开菜单（步骤1）
+    via: rid=iv_more
+    expect: rid=item_title
     in_page: true
   - n: 2
-    why: 步骤1：菜单中选择设置
+    why: 进入设置界面（预期1）
     via: text=设置
     expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
   - n: 3
-    why: 步骤2：打开备份与恢复界面
+    why: 进入备份与恢复（步骤2）
     via: text=备份与恢复
     expect: activity=com.zui.calendar.settings.LenovoSettingsBackupActivity
   - n: 4
-    why: 预置完成检查：自定义恢复列表是否有多个备份
+    why: 选择自定义恢复（步骤2）
     via: rid=selecte_restore_layout
-    expect: activity=com.zui.calendar.common.backup.SelectRestoreActivity
+    expect: activity=com.zui.calendar.data.backup.SelectRestoreActivity
   - n: 5
-    why: 步骤3：点击右上角编辑按钮，进入编辑模式
+    why: 点右上角编辑按钮（步骤3）
     via: rid=edit_menu
     expect: rid=listviewx_cancel
     in_page: true
   - n: 6
-    why: 步骤3：点击底部删除键，看二次确认弹窗文案
+    why: 点删除，验证二次弹窗（步骤3）
     via: rid=restoreLlDeleteLayout
     expect: rid=alertTitle
     in_page: true
   - n: 7
-    why: 步骤4：选择一条备份记录进行恢复
-    via: text=日历_2026年11月16日_14时29分02秒
+    why: 选择第一条备份记录进行恢复（步骤4）
+    via: text=日历_2026年12月3日_22时27分18秒
     expect: rid=alertTitle
     in_page: true
   - n: 8
-    why: 恢复后取证：打开菜单进纵览
-    via: rid=iv_more
-    expect: rid=item_title
-    in_page: true
-  - n: 9
-    why: 恢复后取证：进纵览
-    via: text=纵览
-    expect: activity=com.zui.calendar.agenda.NewBuildList
-  - n: 10
-    why: 恢复后取证：切到「提醒」分类比对条数与时间
-    via: rid=reminder_layoutx
-    expect: rid=bottom_layout
-    in_page: true
-  - n: 11
-    why: 恢复后取证：切到「日程」分类比对条数与起止时间
-    via: rid=event_layoutx
-    expect: rid=time2
-    in_page: true
+    why: 关闭设置回到日历首页查看事件
+    via: text=关闭
+    expect: activity=com.zui.calendar.AllInOneActivity

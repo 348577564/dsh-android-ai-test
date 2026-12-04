@@ -6,14 +6,48 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_单节时长联动_179
-source_run: storage
-last_run: 2026-11-06T04:05:52.394
+source_run: 759e1604-ddaa-40c3-88e5-d33fa39207bc
+last_run: 2026-12-02T18:40:17.593
 verdict: FAIL
-step_count: 1
+step_count: 9
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 进入课程表入口
+    why: 打开更多菜单找课程表入口
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
+  - n: 2
+    why: 进入课程表主页
+    via: text=课程表
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
+  - n: 3
+    why: 手动创建课程表（前提：造一个 T8 前缀的新课表）
+    via: rid=btnCreateManually
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
+  - n: 4
+    why: 保存新建课程表 T8课表_1202（完成前提的「手动创建课程表」）
+    via: rid=save_view
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
+  - n: 5
+    why: 进入课程表列表，找 T8课表_1202 的基本信息编辑页入口
+    via: rid=action_curriculum_table_settings
+    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
+  - n: 6
+    why: 进入 T8课表_1202 的课程表基本信息编辑页（前提落点）
+    via: rid=action_schedule
+    expect: rid=bottom_bar
+    in_page: true
+  - n: 7
+    why: 退出多选编辑态（刚才的「编辑」是批量编辑，不是基本信息编辑页）
+    via: rid=action_schedule
+    expect: desc=编辑
+    in_page: true
+  - n: 8
+    why: 点课程表行的「设置」进入 T8课表_1202 基本信息编辑页
+    via: rid=tv_schedule_info
+    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
+  - n: 9
+    why: 进入时段设置页（课程时间设置）
+    via: rid=layout_time_settings
+    expect: activity=com.zui.calendar.feature.timetable.management.TimeSlotSettingsActivity

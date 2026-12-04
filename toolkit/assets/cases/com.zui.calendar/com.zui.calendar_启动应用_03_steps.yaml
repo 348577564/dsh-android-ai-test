@@ -1,0 +1,33 @@
+# 自动导出：com.zui.calendar_启动应用_03 的可复用跳转步骤
+#
+# 只含「锚点明确 + 落点可验 + 非前置」的 tap。
+# 前置条件、造数据、判定都不在这里 —— 那些每次都不一样。
+#
+# 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
+# 注意：这是**上一次**的实测路径，不是唯一正确路径。
+case: com.zui.calendar_启动应用_03
+source_run: ddf9922d-22e7-46b3-84a1-8411c62f2c55
+last_run: 2026-12-03T11:06:09.229
+verdict: FAIL
+step_count: 4
+start_from: activity=com.android.settings.SubSettings
+steps:
+  - n: 1
+    why: 进入 WLAN 设置页，取开工前网络状态证据（记录基线：已连接 lenovo-internet）
+    via: text=lenovo-internet
+    expect: rid=forward
+    in_page: true
+  - n: 2
+    why: 查本机是否有「移动数据/移动网络」开关（平板可能无基带）
+    via: text=更多连接
+    expect: rid=restricted_icon
+    in_page: true
+  - n: 3
+    why: 点掉课程表引导页，确认同意后的最终落点（日历主界面）
+    via: rid=timetable_guide_button
+    expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 4
+    why: 还原网络：重新打开 WLAN（开工前为已连接 lenovo-internet）
+    via: rid=switch_widget
+    expect: rid=friction_icon
+    in_page: true
