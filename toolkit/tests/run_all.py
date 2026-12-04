@@ -44,6 +44,7 @@ MODULES = [
     "test_device_guard.py",
     "test_export_steps.py",
     "test_finish_gates.py",
+    "test_anomalies.py",
     "test_knowledge_hint.py",
     "test_knowledge_keys_db.py",
     "test_multi_stage_swipe.py",

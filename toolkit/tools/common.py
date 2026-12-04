@@ -1964,6 +1964,8 @@ def emit(ok: bool, payload: dict) -> None:
         runtime.execution("executed")
     result = {"ok": ok, **payload, "call_id": CALL_ID,
               "event_ids": list(EVENT_IDS), "execution_state": runtime.EXECUTION_STATE}
+    if not ok:
+        _log_tool_fail(result)
     with stage("serialization"):
         # **紧凑输出，不要 indent=2**：缩进会占掉近一半体积（实测一条 act 返回
         # 2,739 字符里 1,335 是空格）。AI 读紧凑 JSON 没问题，人要看时
@@ -1986,6 +1988,28 @@ def emit(ok: bool, payload: dict) -> None:
         result["timing"] = timing
         text = json.dumps(result, ensure_ascii=False, indent=2)
     print(text)
+
+
+def _log_tool_fail(result: dict) -> None:
+    """★ 异常标注数据源（2026-12-04）：失败的工具调用也落库（kind='tool_fail'）。
+
+    原先失败调用只 print ok:false，库里零痕迹 —— finish 看不出「执行者失败后
+    重试了几次」、也看不出「vision 通道中途不可用」。#367 的教训：靠 summary
+    自觉申报会漏，聚合必须发生在代码里。
+    三类不落：guard 拒绝（rejected=True，那是 guard_rejections.log 的职责）、
+    session.py 自身（CLI 管线错误，不是设备动作）、无活跃会话（log_auto 自跳过）。
+    落账失败绝不阻塞报错本身 —— 它是旁路台账，不是判定。"""
+    try:
+        if result.get("rejected"):
+            return
+        tool = Path(sys.argv[0]).stem or "unknown"
+        if tool in ("session", "db", "common", "run"):
+            return
+        err = str(result.get("error") or "")[:400]
+        log_auto("tool_fail", tool, err,
+                 {"error": err, "call_id": result.get("call_id")})
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def fail(msg: str, *, rejected: bool = False) -> None:

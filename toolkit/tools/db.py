@@ -353,6 +353,9 @@ class SessionDB:
                          # ★ 翻转检测：被测版本(客观锚点) + 翻转来源标记(webui 高亮)
                           "ALTER TABLE sessions ADD COLUMN app_version TEXT",
                           "ALTER TABLE sessions ADD COLUMN reversal_from TEXT",
+                         # ★ 异常标注（用户提案 2026-12-04）：结论四档不动，这一列把
+                         #   "跑的过程中特殊情况"聚在会话级（跑中崩溃/结论翻转/人工 ack…）
+                         "ALTER TABLE sessions ADD COLUMN anomalies TEXT NOT NULL DEFAULT '[]'",
         # ★ review BUG-5：previous_case_run 每次 check 都查一次，
         #   ORDER BY id DESC 在无索引时是全表扫描。用例数会话数上去后
         #   就能感知。两条部分索引（SQLite 不支持 IF NOT EXISTS 对索引
@@ -746,6 +749,46 @@ class SessionDB:
             " WHERE session_id=? AND expect_id IS NOT NULL ORDER BY id",
             (out["id"],)).fetchall()
         out["findings"] = [dict(f) for f in fs]
+        return out
+
+    # ── 异常标注（2026-12-04 用户提案）──────────────────────────────
+    def set_anomalies(self, session_id: int, items: list) -> None:
+        """收尾写入本会话的异常标注聚合（JSON 数组）。空列表也写 ——
+        新 finish 过但确无异常，与历史行'从未聚合过'同样呈现为 []，
+        统计口径见 session_stats 的注释（历史不回填是用户裁决）。"""
+        conn = self._conn()
+        conn.execute("UPDATE sessions SET anomalies=? WHERE id=?",
+                     (json.dumps(items, ensure_ascii=False), session_id))
+        conn.commit()  # isolation_level=None 手动事务 —— 漏 commit 进程退出即回滚
+
+    def get_anomalies(self, session_id: int) -> list:
+        r = self._conn().execute("SELECT anomalies FROM sessions WHERE id=?",
+                                 (session_id,)).fetchone()
+        if not r:
+            return []
+        try:
+            v = json.loads(r["anomalies"] or "[]")
+        except (ValueError, TypeError):
+            return []
+        return v if isinstance(v, list) else []
+
+    def tool_fail_counts(self, session_id: int) -> dict:
+        """统计 kind='tool_fail' 事件：vision 归 llm_error（LLM 通道不可用），
+        其余算 tool_retry 的数据源。返回计数、涉及工具与最多两条错误样本。"""
+        out: dict = {"vision": 0, "other": 0, "other_tools": [], "vision_detail": []}
+        seen: set = set()
+        for r in self._conn().execute(
+                "SELECT tool, detail FROM events WHERE session_id=?"
+                " AND kind='tool_fail' ORDER BY id", (session_id,)):
+            if (r["tool"] or "") == "vision":
+                out["vision"] += 1
+                if len(out["vision_detail"]) < 2:
+                    out["vision_detail"].append((r["detail"] or "")[:200])
+            else:
+                out["other"] += 1
+                if r["tool"] not in seen:
+                    seen.add(r["tool"])
+                    out["other_tools"].append(r["tool"])
         return out
 
     def set_package(self, session_id: int, package: str) -> None:
@@ -1684,7 +1727,32 @@ class SessionDB:
             " SUM(CASE WHEN status='running' THEN 1 ELSE 0 END) AS running_n,"
             " SUM(CASE WHEN status='ERROR' THEN 1 ELSE 0 END) AS error_n"
             " FROM sessions WHERE COALESCE(kind,'test')='test'").fetchone()
-        return dict(row) if row else {}
+        out = dict(row) if row else {}
+        # ★ 异常维度（2026-12-04）：FAIL 拆「带崩溃标注的（崩致 FAIL）」与「功能性」；
+        #   PASS 带崩溃标注只可能来自 --ack-crash 放行或人工改写，单独报红旗。
+        #   ⚠️ 历史会话不回填（用户裁决 2026-12-04）：旧行 anomalies='[]' 会被当成
+        #   无异常，所以这些拆分只对**新 finish 过的会话**准确；绝对数看上面的四档。
+        anom = {"fail_with_crash": 0, "fail_functional": 0,
+                "pass_with_crash": 0, "verdict_flip": 0, "annotated": 0}
+        for r in self._conn().execute(
+                "SELECT status, anomalies FROM sessions"
+                " WHERE COALESCE(kind,'test')='test' AND status IN ('PASS','FAIL')"):
+            try:
+                types = {a.get("type") for a in json.loads(r["anomalies"] or "[]")
+                         if isinstance(a, dict)}
+            except (ValueError, TypeError):
+                types = set()
+            if types:
+                anom["annotated"] += 1
+            has_crash = "crash" in types
+            if r["status"] == "FAIL":
+                anom["fail_with_crash" if has_crash else "fail_functional"] += 1
+            elif has_crash:
+                anom["pass_with_crash"] += 1
+            if "verdict_flip" in types:
+                anom["verdict_flip"] += 1
+        out["anomaly"] = anom
+        return out
 
 
 _DB: SessionDB | None = None

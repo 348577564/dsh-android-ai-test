@@ -411,6 +411,123 @@ def _reversal_of(ctx: dict | None, expect_id: int, target_status: str):
     return False, None, ""
 
 
+# ── 异常标注（2026-12-04 用户提案）：status 四档不动，finish 时聚合成 sessions.anomalies ──
+# 设计要点（用户裁决）：
+#   1. 翻转基准**优先读 steps.yaml** —— 库行可能被手动删，盘上快照不会凭空消失；
+#      yaml 没有可比 verdict 时才退回 previous_case_run()（两边都没有 → 不记，保守）。
+#   2. 类型共 6 种：crash / verdict_flip / ack_override / orphan_evidence /
+#      tool_retry / llm_error（vision 通道）。JSON 数组开放格式，加类型不动表结构。
+#   3. 聚合全部发生在代码里，不靠执行者自觉申报 —— #367 就是崩溃埋在 summary
+#      散文里没记账的典型；自觉不可靠，闸门与台账都必须在库这一侧。
+
+def _steps_yaml_verdict(db, session_id: int) -> tuple[str, str]:
+    """读同用例 steps.yaml 的上轮判定（**必须在 export_steps 覆盖前调用**）。
+
+    返回 (verdict, app_version)；('','') = 没有可比基准（无包名/解析不出 md/
+    文件不存在/旧文件没写 verdict 字段）。
+    """
+    row = db.get_session(session_id) or {}
+    pkg = (row.get("package") or "").strip()
+    if not pkg:
+        return "", ""
+    from common import resolve_case_stem
+    stem = resolve_case_stem(pkg, str(row.get("title") or ""),
+                             row.get("user_input"))
+    if not stem:
+        return "", ""
+    try:
+        txt = (CASES_DIR / pkg / f"{stem}_steps.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return "", ""
+
+    def _g(key: str) -> str:
+        m = re.search(rf"^{key}:\s*(.+)$", txt, re.M)
+        v = (m.group(1).strip() if m else "")
+        if v.startswith('"'):
+            try:
+                v = str(json.loads(v))
+            except ValueError:
+                v = v.strip('"')
+        return v
+
+    return _g("verdict"), _g("app_version")
+
+
+def _compute_anomalies(db, session_id: int, status: str, crash_n: int,
+                       ack_orphan: bool, ack_crash: bool,
+                       orphans: list | None) -> list[dict]:
+    """聚合本会话异常标注（纯读 + 返回；写库由调用方做）。"""
+    anoms: list[dict] = []
+    row = db.get_session(session_id) or {}
+    if crash_n:
+        procs: list = []
+        for ev in db.list_events(session_id):
+            if ev.get("kind") != "crash":
+                continue
+            try:
+                d = json.loads(ev.get("data_json") or "{}")
+            except ValueError:
+                d = {}
+            c = d.get("crash") if isinstance(d.get("crash"), dict) else d
+            p = str(c.get("process") or "")
+            if p and p not in procs:
+                procs.append(p)
+        anoms.append({"type": "crash", "n": int(crash_n), "procs": procs})
+    if status in ("PASS", "FAIL", "BLOCKED", "ERROR"):
+        from_v, from_ver, baseline = "", "", "steps_yaml"
+        from_v, from_ver = _steps_yaml_verdict(db, session_id)
+        if not from_v:
+            try:
+                prev = db.previous_case_run(session_id)
+            except Exception:  # noqa: BLE001
+                prev = None
+            if prev and prev.get("status"):
+                baseline = "db"
+                from_v = prev["status"]
+                from_ver = prev.get("app_version") or ""
+        if (from_v and from_v != status
+                and from_v in ("PASS", "FAIL", "BLOCKED", "ERROR")):
+            anoms.append({"type": "verdict_flip", "from": from_v, "to": status,
+                          "from_version": from_ver,
+                          "to_version": str(row.get("app_version") or ""),
+                          "baseline": baseline})
+    gates = [g for g, on in (("orphan", ack_orphan), ("crash", ack_crash)) if on]
+    if gates:
+        anoms.append({"type": "ack_override", "gates": gates})
+    if orphans:
+        anoms.append({"type": "orphan_evidence", "n": len(orphans)})
+    try:
+        tf = db.tool_fail_counts(session_id)
+    except Exception:  # noqa: BLE001
+        tf = {"vision": 0, "other": 0, "other_tools": [], "vision_detail": []}
+    if tf["vision"]:
+        anoms.append({"type": "llm_error", "n": tf["vision"],
+                      "detail": tf["vision_detail"]})
+    if tf["other"]:
+        anoms.append({"type": "tool_retry", "n": tf["other"],
+                      "tools": tf["other_tools"]})
+    return anoms
+
+
+def _anom_text(a: dict) -> str:
+    """一行人话，进 finish 的 self_check（让 Agent 当场看见，不用回头翻库）。"""
+    t = a.get("type")
+    if t == "crash":
+        return f"崩溃×{a.get('n')}（进程：{'、'.join(a.get('procs') or []) or '未知'}）"
+    if t == "verdict_flip":
+        return (f"结论翻转：上次 {a.get('from')} → 本次 {a.get('to')}"
+                f"（基准 {a.get('baseline')}）")
+    if t == "ack_override":
+        return f"人工确认放行闸门：{'/'.join(a.get('gates') or [])}"
+    if t == "orphan_evidence":
+        return f"孤儿证据×{a.get('n')}（并发嫌疑）"
+    if t == "llm_error":
+        return f"vision 通道失败×{a.get('n')}"
+    if t == "tool_retry":
+        return f"工具调用失败×{a.get('n')}（{'、'.join(a.get('tools') or [])}）"
+    return str(a)
+
+
 def export_steps(db, session_id: int) -> tuple[str | None, str]:
     """把本轮「能复用的跳转步骤」导成 `<md文件名>_steps.yaml`。
 
@@ -1472,6 +1589,18 @@ def main() -> None:
                          {"ack_orphan": _ack_orphan,
                           "ack_crash": _ack_crash,
                           "orphan_files": [_rel(x) for x in (_orph or [])][:20]})
+        # ★ 异常标注（用户提案 2026-12-04）：结论四档不动，这里把"跑的过程中
+        #   特殊情况"聚合进 sessions.anomalies。必须跑在 export_steps **之前** ——
+        #   翻转基准读的是旧 steps.yaml，导出会把它覆盖。标注失败只在 self_check
+        #   提一行：结论已落库，不许因为旁路台账挡收尾。
+        _anomalies: list = []
+        _anom_err = ""
+        try:
+            _anomalies = _compute_anomalies(db, sid, args.status, _crash_n,
+                                            _ack_orphan, _ack_crash, _orph)
+            db.set_anomalies(sid, _anomalies)
+        except Exception as _ae:  # noqa: BLE001
+            _anom_err = str(_ae)
         # ★ 录屏收尾必须在结论落库**之后**：停止要等 scrcpy 把 MP4 尾写好，
         #   正常一两秒，scrcpy 卡住时要等到 timeout。放在前面，
         #   这份等待就白压在最关键的"把结论存下来"上 —— 关窗、超时、崩溃，
@@ -1502,6 +1631,11 @@ def main() -> None:
                 % (len(_pend), "、".join(f"预期{it['label']}" for it in _pend)))
         if cleanup_warning:
             self_check.append(cleanup_warning)
+        if _anom_err:
+            self_check.append(f"⚠️ 异常标注写入失败（不影响结论）：{_anom_err}")
+        elif _anomalies:
+            self_check.append("⚠️ 异常标注：" + "；".join(
+                _anom_text(a) for a in _anomalies))
         # ★ 解绑"当前 record"指针 —— 只有指针确实属于本会话才解。
         #   不清的后果：下一次不属于任何会话的 observe/act 会误接到上一次的目录里。
         #   带 owner 的后果（N-02）：**不带 owner 会误删别人还在跑的指针**，
@@ -1548,6 +1682,7 @@ def main() -> None:
 
         out = {"ok": ok, "session_id": sid, "crash_events": crash_n,
                "findings": stats, "self_check": self_check,
+               "anomalies": _anomalies,
                "reversal_from": _rev_from,
                "hint": (f"本会话有 {crash_n} 个崩溃/ANR 事件 —— 无论崩的包与被测"
                          "是否相关，结论都应为 FAIL，报告需附崩溃包与 crash.log 证据路径")
