@@ -185,7 +185,8 @@ def test_tool_subprocess_refuses_dead_handle():
         _finish(sid)
         before = sorted(x.name for x in (_TMP / "evidence").iterdir()) if (_TMP / "evidence").is_dir() else []
         r = subprocess.run([sys.executable, str(TOOLS / "observe.py"), "--handle", str(sid)],
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=120,
+                           encoding="utf-8", errors="replace")
         check("子进程 observe --handle <已收尾> 退出码 2", r.returncode == 2,
               f"rc={r.returncode} out={r.stdout[:160]} err={r.stderr[:160]}")
         check("子进程报的是句柄拒绝、不是 adb 报错",
