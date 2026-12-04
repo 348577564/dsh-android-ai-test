@@ -6,22 +6,33 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_新建日程_18
-source_run: 9f194c32-f934-4d40-9776-de089ecaff4e
-last_run: 2026-12-02T16:32:16.100
-verdict: PASS
+source_run: ece674c6-a810-4d2d-8242-8a810a718f76
+last_run: 2026-12-04T12:39:54.179
+verdict: FAIL
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
 step_count: 3
+checks:
+  - expect_id: 1
+    status: "FAIL"
+    actual: "G18A非全天日程 已保存（toast=保存成功，首页右侧 eventList 里 agenda_item_text_container 显示标题 G18A非全天日程、date_tv=12:40\\n13:40），但月视图里没有它。月视图取证（vp_month/calendarView 区域，12月4日在第1行「五」列）三重独立证据：① full dump 里 calendarView 72,375-1888,2185 内只有星期表头 一~日 和一条 line，没有任何事件节点；② 该区域 OCR 只读出日期数字/农历/节气/「休」，整片网格无 G18A 等任何事件标题文字；③ 视觉模型答：网格内所有日期格只有日期数字+农历小字，无事件标题；12月4格内只有今天红色圆形高亮，无圆点/短横条/色块等事件指示物。预期要求的「显示事件标题」和「显示起止时间段」在月视图上都没有 → 不符。"
+    note: ""
+  - expect_id: 2
+    status: "FAIL"
+    actual: "第二条 G18B全天日程 已保存成功（toast=保存成功，首页右侧列表 rid=title=G18B全天日程、其 rid=date_tv=全天），但月视图取证：① full dump 中 com.zui.calendar:id/calendarView(72,375-1888,2185) 内除星期表头 一~日 与 rid=line 外没有任何事件节点（G18B/G18A 均不在树里）；② 12-04 格（列五 x1099-1352，第一行 y483-767）OCR 只读出「4」「廿六」，无标题、无「全天」、无时间段；③ 像素级连通域扫描：该格内只有今天高亮(1226,591 色209,32,84)与农历字笔画，格底无圆点；整片网格仅 3 处 19px 级小圆点 —— 12-05(1477,753) 红248,73,88、12-13(1731,1036) 红231,82,86、2027-01-04(213,2173) 灰153,153,153，事件所在的今天 12-04 格内无任何指示物；④ 视觉模型答：没有任何格子里出现事件标题文字，今天格=粉底白字4+农历廿六。预期要求月视图显示事件标题并显示为全天事件，实际两者皆无 → FAIL。"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 第二次新建事件
+    why: 打开新建事件页（第2条：全天）
     via: rid=action_add_all_event
     expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
   - n: 2
-    why: 切日程分类
+    why: 切到日程分类
     via: text=日程
     expect: rid=busy_layout
     in_page: true
   - n: 3
-    why: 保存全天事件
+    why: 保存全天日程
     via: rid=save_view
     expect: activity=com.zui.calendar.AllInOneActivity

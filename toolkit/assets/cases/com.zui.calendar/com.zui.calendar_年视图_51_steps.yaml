@@ -6,13 +6,32 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_年视图_51
-source_run: 9f5ca560-a4e8-4501-94ed-cf0923158dc0
-last_run: 2026-12-02T19:22:32.662
+source_run: fb1dd972-d559-4ddd-a1e7-ad29a2539ff1
+last_run: 2026-12-04T12:07:51.164
 verdict: PASS
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
 step_count: 1
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "菜单点 text=年视图 后落到 activity=com.zui.calendar.home.month.YearActivity（检查点命中），texts 显示年份「2026」，页面为 12 个月卡片网格 + 下方 selectLayout 月历；视觉核对：右下角 12 月小月历中「4 日」带红色圆圈选中态高亮 —— 已跳转年视图且当前日期有选中态"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "在年视图主网格 vp_month（可滑动）上做横向滑动：进入时年份文字「2026」→ 左滑（3000→800）后顶部年份文字变「2027」（切到下一年）→ 右滑（800→3000）后年份文字回到「2026」（切为上一年）。两个方向都能切换年视图，页面仍为 YearActivity，无异常"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "先右滑切到非本年：顶部年份文字「2025」；此时右上角返回今天按钮 rid=yearNavToday 仍在（c=3672,222）。点它之后年份文字立刻回到「2026」（本年），页面仍为 YearActivity —— 非本年时点右上角返回确可快速跳回本年视图"
+    note: ""
+  - expect_id: 4
+    status: "PASS"
+    actual: "年视图页 YearActivity 的可点清单里只有 yearNavToday、vp_month、selectLayout 和 12 个月份格子，页面文字只有年份「2026」，确实没有返回/关闭键（与用例步骤描述一致）；因此按 BACK 键（code=4）返回，落点 activity=com.zui.calendar.AllInOneActivity（检查点命中），首页控件树恢复完整（top_button_date_layout/tab_calendar/vp_month/iv_more/agenda_item_text_container 均在），可正常返回主界面"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 步骤1：进入年视图
+    why: 步骤1：点击年视图进入年视图界面
     via: text=年视图
     expect: activity=com.zui.calendar.home.month.YearActivity

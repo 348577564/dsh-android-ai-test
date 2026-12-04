@@ -6,23 +6,34 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_搜索事件_40
-source_run: 8813896f-56db-41f7-b546-85885cfd7f22
-last_run: 2026-12-02T17:15:29.020
+source_run: d3eaed4d-ce90-4452-a540-2f57f98a88c0
+last_run: 2026-12-04T12:21:27.193
 verdict: PASS
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
 step_count: 3
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "步骤1：日历首页 AllInOneActivity（2026年12月4日，列表区可见 c112恢复预置提醒 11:35 与 50字超长标题日程）点右上角 rid=iv_more → 弹出菜单（课程表/纵览/年视图/设置）→ 点「纵览」，前台变为 activity=com.zui.calendar.feature.agenda.NewBuildList；本页标题 rid=toolbar_title「纵览」、左侧 rid=tabList 分类列（全部 selected / 提醒 / 日程 / 课程 / 倒数日 / 生日 / 纪念日 / 出行 / 钉钉 / 飞书 / 腾讯会议）、右侧 rid=agendaRv 按日期分组的完整事件列表（12月4日 11:35 c112恢复预置提醒、12:12–13:12 超长标题日程、12月7日 大雪、12月13日 国家公祭日、12月22日 一九）。日历打开且显示为纵览表界面，预期1 成立。"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "步骤2：纵览表页 rid=iv_more →「搜索」打开搜索框（rid=searchEditText，占位符「搜索」）后，在搜索框输入现场已有事件的完整名称「c112恢复预置提醒」。输入后 rid=searchEditText text=「c112恢复预置提醒」，结果区（rid=search_view）非空、只列出 1 条命中：rid=click_layout 内 rid=title=「c112恢复预置提醒」、rid=time1=「2026年12月4日 11:35」，标题与所输入关键词完全一致（同一事件在首页/纵览表列出的开始时间同为 12月4日 11:35，一致）；不含该关键词的另 1 条日程（12:12–13:12 的50字超长标题事件）未被列出。OCR 复核同帧截图（搜索框与结果行文字一致，结果行 OCR 把「c112」读作「cl12」属 1/l 形近误读，树里 rid=title 原文为 c112恢复预置提醒）。搜索结果与输入相匹配，预期2 成立。"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 菜单选择纵览表进入纵览表界面
+    why: 用例40步骤1：菜单中选择纵览表
     via: text=纵览
     expect: activity=com.zui.calendar.feature.agenda.NewBuildList
   - n: 2
-    why: 纵览表页打开菜单找搜索入口
-    via: rid=iv_more
-    expect: rid=item_title
-    in_page: true
-  - n: 3
-    why: 打开搜索框
+    why: 用例40步骤2：菜单中选择搜索
     via: text=搜索
     expect: rid=agendaRefreshView
+    in_page: true
+  - n: 3
+    why: 用例40已判完，点取消退出搜索模式，避免把搜索残留状态交给下一组
+    via: rid=cancel
+    expect: rid=action_menu_view
     in_page: true

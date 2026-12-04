@@ -6,50 +6,95 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_全天事件_19
-source_run: 334a47b2-ae82-4461-ace3-286f8a5de5eb
-last_run: 2026-12-02T16:35:49.297
-verdict: PASS
-step_count: 9
-start_from: activity=com.zui.calendar.AllInOneActivity
+source_run: 1dac32dc-7954-4599-8dca-19429dc101c7
+last_run: 2026-12-04T12:42:22.883
+verdict: FAIL
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 14
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "冷启动后前台即 com.zui.calendar.AllInOneActivity（2026年12月月视图首页）；点 rid=action_add_all_event 后 activity=com.zui.calendar.feature.newbuild.NewBuildActivity，标题栏 rid=backtext 文案「新建事件」，页面含分类列 提醒/日程/课程/倒数日/生日/纪念日 与 rid=save_view「完成」→ 已跳转到新建事件界面"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "新建页（日程分类，rid=is_all_day checked=true 全天事件）：起始 rid=start_layout 由默认「2026年12月4日 周五」改为「2026年12月8日 周二」，结束 rid=end_layout 由「2026年12月4日 周五」改为「2026年12月12日 周六」（改前先点 rid=start_layout 弹日期框 rid=datePicker，日列连点4下，弹框标题 rid=title 实时显示 2026年12月8日 周二 → rid=right_button 确定；再点 rid=end_layout，日列连点3下，标题显示 2026年12月12日 周六 → 确定）。表单 texts 与 nodes 双向回显一致：「2026年12月8日 周二 开始日期」「2026年12月12日 周六 结束日期」，标题 rid=event_title=G19全天改起止 → 已改成所选起止日期"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "保存：点 rid=save_view 后 activity 回 com.zui.calendar.AllInOneActivity，toast=保存成功（logcat 抓到）。落库回显：点月视图 12-10 格后顶栏 rid=top_button_day=10日、右侧列表 rid=title=G19全天改起止 且 rid=date_tv=全天，说明起止 12-08~12-12 的全天事件已保存。月视图（calendarView 72,375-1888,2185）内该事件的显示情况：full dump 里网格内仍只有星期表头 一~日 与 rid=line，没有事件文本节点；第二行（12/7~12/13）OCR 只读出 7/8/9/10/11/12/13 与节气农历（大雪、三十、冬月、初二、初三、初四、公祭日），没有标题文字；但像素级彩色连通域扫描显示 12-08(466,1037)、12-09(719,1037)、12-11(1225,1036)、12-12(1477,1036) 各出现一个 19x19 红色圆点 rgb≈(239,77,88)（本次事件保存前同一帧号区域无这些圆点，只有 12-04/12-05/12-13/2027-01-04 有），12-10 格底部 (972,1036) 为底色 247,247,247（该格处于选中态，圆点不画）；空白对照格 12-14 底部仅 12 个非背景像素。视觉模型独立确认：无任何标题文字、无跨格事件条，8/9/11/12/13 格底部有红点、7/10 格无。⇒ 保存成功；月视图以「每个事件日一个红色小圆点」的形式把这条全天事件显示出来了（不显示标题文字、不显示「全天」字样），按本条判据（月视图上看得到这条事件）成立 → PASS"
+    note: ""
+  - expect_id: 4
+    status: "FAIL"
+    actual: "步骤4「重复1、2步选择农历显示并保存」在本机新建事件界面上做不到：日程是唯一有「全天事件」开关的分类，而它的日期弹框没有农历入口——全天下弹框(rid=datePicker, bounds 1320,784-2520,1847)整棵树只有 title/parent/selector_top_divider/button_divider2/取消/确定，非全天下弹框(rid=date_time_picker, 1320,765-2520,1867)同样只有年月日时分轮+取消/确定；两次弹框截图 OCR 也只读到「2026年12月4日周五」标题、年轮2024-2028、月轮10-2、日轮2-6(或时分轮43-47)、「取消」「确定」，均无「按照农历选择」文字，也没有 lunarToggle 节点。对照证据(同会话)：提醒分类的日期弹框(rid=eventTimeLayout 打开)确实有 rid=lunarToggle「按照农历选择」@(2223,1647)，但提醒表单没有全天开关。故『全天事件 + 按农历选择』无法同时成立，农历显示并保存这一步未发生 → 判 FAIL。"
+    note: ""
+start_from: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
 steps:
   - n: 1
-    why: 找农历显示设置入口
-    via: rid=iv_more
-    expect: rid=item_title
-    in_page: true
-  - n: 2
-    why: 进设置找农历显示项
-    via: text=设置
-    expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
-  - n: 3
-    why: 进日历内容显示找农历选项
-    via: text=日历内容显示
-    expect: activity=com.zui.calendar.settings.common.LenovoSettingsActivity
-  - n: 4
-    why: 步骤4-重复1：再新建
-    via: rid=action_add_all_event
-    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
-  - n: 5
-    why: 切日程tab
-    via: text=日程
-    expect: rid=busy_layout
-    in_page: true
-  - n: 6
-    why: 调起开始日期弹框
-    via: rid=start_layout
-    expect: rid=button_divider2
-    in_page: true
-  - n: 7
-    why: 调起结束日期弹框
+    why: 打开结束日期选择弹框
     via: rid=end_layout
     expect: rid=button_divider2
     in_page: true
-  - n: 8
-    why: 确定结束=12月6日
+  - n: 2
+    why: 确认结束日期 12-12
     via: rid=right_button
     expect: rid=action_menu_view
     in_page: true
-  - n: 9
-    why: 保存（步骤4：农历显示下新建全天并改始末）
+  - n: 3
+    why: 用例步骤3：保存
     via: rid=save_view
+    expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 4
+    why: 点月视图 12-10 格（事件跨度中间日），确认该格是否加载出这条全天事件
+    via: coords=月视图12-10格
+    expect: rid=important_day_item_container
+    in_page: true
+  - n: 5
+    why: 用例步骤4：再新建一条，尝试选择农历显示
+    via: rid=action_add_all_event
+    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
+  - n: 6
+    why: 打开提醒的日期/时间弹框，找农历入口
+    via: rid=eventTimeLayout
+    expect: rid=button_divider2
+    in_page: true
+  - n: 7
+    why: 切回日程分类，验证非全天/全天的日期弹框有没有农历入口
+    via: text=日程
+    expect: rid=busy_layout
+    in_page: true
+  - n: 8
+    why: 非全天下打开日程的日期弹框，看有没有 lunarToggle
+    via: rid=start_layout
+    expect: rid=button_divider2
+    in_page: true
+  - n: 9
+    why: 取消弹框，去看倒数日分类是否同时有全天与农历
+    via: rid=left_button
+    expect: rid=action_menu_view
+    in_page: true
+  - n: 10
+    why: 看倒数日分类是否同时有全天与农历入口
+    via: text=倒数日
+    expect: rid=countDownLlDate
+    in_page: true
+  - n: 11
+    why: 核对生日分类是否有全天开关（支撑「日程是唯一有全天开关的分类」这句）
+    via: text=生日
+    expect: rid=birthdayEtNotes
+    in_page: true
+  - n: 12
+    why: 核对课程分类是否有全天开关
+    via: text=课程
+    expect: rid=curriculum_ll_item
+    in_page: true
+  - n: 13
+    why: 核对纪念日分类是否有全天开关（最后一个未核分类）
+    via: text=纪念日
+    expect: rid=rememberEtDescription
+    in_page: true
+  - n: 14
+    why: 不保存退出新建页（步骤4 无法在全天事件上执行，不额外造数据）
+    via: rid=backtext
     expect: activity=com.zui.calendar.AllInOneActivity

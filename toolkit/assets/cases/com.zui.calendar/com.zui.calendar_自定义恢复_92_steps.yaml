@@ -6,64 +6,93 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_自定义恢复_92
-source_run: 69853b7f-a016-41d6-b59e-a28659038cfb
-last_run: 2026-12-03T22:26:21.619
+source_run: 39ee9ab1-2098-48d9-93b6-172af9a9d6c5
+last_run: 2026-12-04T13:39:29.461
 verdict: PASS
 app_version: "9.1.0.167-2026.11.16-release"
 reversal_note: ""
-step_count: 8
+step_count: 14
 checks:
   - expect_id: 1
     status: "PASS"
-    actual: "菜单→设置，前台 activity=com.zui.calendar.settings.GeneralSettingsActivity，设置项列表正常"
+    actual: "桌面(1460,697)点日历图标 → 日历正常打开到 com.zui.calendar.AllInOneActivity（2026年12月月视图+右侧12-04当日清单，G18B全天日程/G46倒数日[1天后]/c112恢复预置提醒/超长标题/G35备注验证日程/G18A非全天日程/G23课程…均正常渲染，数据完好）；iv_more 菜单=课程表/纵览/年视图/设置，点「设置」→ activity=com.zui.calendar.settings.GeneralSettingsActivity（标题「设置」+关闭按钮）。"
     note: ""
   - expect_id: 2
     status: "PASS"
-    actual: "备份与恢复页点「自定义恢复」，前台 activity=com.zui.calendar.data.backup.SelectRestoreActivity，标题「自定义恢复」，列表 3 条：22时27分18秒 / 22时27分53秒 / 22时28分24秒（会话内现场造的前置多条备份）"
+    actual: "备份与恢复页(LenovoSettingsBackupActivity)点「自定义恢复」→ 跳转到 activity=com.zui.calendar.data.backup.SelectRestoreActivity，标题「自定义恢复」；前置已在本会话补造：又在备份页点了两次一键备份(logcat toast 均为「备份成功」)，此刻列表 3 条 = 日历_2026年12月4日_13时39分09秒(89建的原始备份，保留) / 日历_2026年12月4日_13时40分10秒 / 日历_2026年12月4日_13时40分17秒，底部「从其它位置导入日程」。"
     note: ""
   - expect_id: 3
     status: "PASS"
-    actual: "编辑模式：点 edit_menu 后导航栏变 listviewx_cancel「选取项目/已选取1项」+ listviewx_select_all「全选」，底部 restoreLlDeleteLayout「删除」图标，未勾选时节点 off=true 且截图为灰色；勾选一条后标题变「已选取1项」、删除节点 off 消失。点删除弹窗文案「删除所选的记录？」(button2 取消/button1 删除)；点取消→弹窗消失、3 项仍在；点删除→「日历_2026年12月3日_22时27分53秒」从列表消失，剩 2 项。唯一不符：勾选后截图中删除按钮颜色无明显变化（vision 核对），可点判定以节点 off 状态为准"
+    actual: "逐条取证：①点 rid=edit_menu 进编辑模式：每行左侧出现圆形复选框 rid=slideview_check，底部出现 rid=restoreLlDeleteLayout>restoreBtnDelete「删除」（含删除图标）；未勾选时 dump enabled=false 且 android_vision 判为浅灰置灰不可点（双证一致）。②勾选「日历_2026年12月4日_13时40分17秒」(rid=text1)后 slideview_check checked=true，restoreLlDeleteLayout/restoreBtnDelete 的 enabled:false 消失，vision 判删除按钮恢复正常深色可点。③点删除弹二次弹窗，dump/OCR 文案=「删除所选的记录？」与预期逐字一致，按钮 取消(rid=button2)/删除(rid=button1)。④点「删除」→ 该条 13时40分17秒 从列表消失（仅剩 13时39分09秒、13时40分10秒）并自动退出编辑模式。⑤再进编辑模式选 13时40分10秒→点删除→弹窗点「取消」→弹窗关闭、仍在编辑模式且该记录未被删除（列表仍 2 条）。导航栏实况：右侧有文字「全选」(rid=listviewx_select_all)；退出编辑的取消入口是左上 ×（rid=listviewx_cancel，ImageView 无文字），标题位显示「选取项目」→勾选后变「已选取1项」，导航栏上不出现「取消」二字；点 × 可正常退出编辑模式回到普通列表，功能与预期一致（仅文案形态为图标）。被删的是本会话自建的 13时40分17秒，89 建的原始备份 13时39分09秒 保留未动。"
     note: ""
   - expect_id: 4
     status: "PASS"
-    actual: "选「日历_2026年12月3日_22时27分18秒」弹出「恢复到所选的备份记录？」(取消/确定)，点确定→浮层「正在努力恢复 0.0」约105s后结束回列表（注：全程未见「恢复成功」toast，只有进度浮层）。恢复后日历首页当日事件清单与恢复前完全一致共23条（G20事件C、T19全天改日期×2、纪念日、生日×2、46倒数日T1、G16_0103/0105三条/G16_0115/0118、G15_0110/0125/0520/0615、春节、T18时间段事件 00:32-01:32、34重复日程T3×3），该备份记录覆盖的事件未丢失"
+    actual: "点列表项 日历_2026年12月4日_13时40分10秒(1920,556) → 弹窗 texts=「恢复到所选的备份记录？」(OCR 逐字一致；按钮 rid=button2 取消 / rid=button1 确定)；点「确定」→ act 返回 toast=「恢复成功」，截图 OCR 亦在底部中央(1919,2086)读到「恢复成功」。恢复后逐分类核对（纵览 NewBuildList）：备份前 17 条事件一条不少 —— 日程7(G18B全天/超长标题/G35备注验证/G18A非全天/G34重复/G46日程/G19全天改起止)、课程2(G23/G46)、提醒3(c112恢复预置/G46/G47)、倒数日1(G46)、生日2(G46/G47)、纪念日2(G46 + G47 2027-01-04 冬月廿七)；课程表 G177课表 仍在(TimetableActivity 标题 G177课表、第14周、节次 08:00-08:50/09:00-09:50/10:00-10:50/11:00-11:50/14:00-14:50 默认时间未变)。⚠️同时发现缺陷(超出本条判据，照实记录)：本次恢复把「日程」分类整体重复插入了一份 —— 12-04 原 6 条日程变成 12 行：多出一条 全天 G18B全天日程；超长标题原 12:12-13:12 又出现 20:12-21:12；G35备注 12:39-13:39 又出现 20:39-21:39(备注同)；G18A 12:40-13:40 → 20:40-21:40；G34重复 13:28-14:28 → 21:28-22:28(12-05 起每天同样两条)；G46日程 13:29-14:29 → 21:29-22:29，重复体时间=原时间+8小时(疑似时区二次换算)。提醒/课程/倒数日/生日/纪念日条数与备份前一致(3/2/1/2/1) 未重复。已用备份前 89 会话 26 帧清单反查：搜不到 20:12/21:12，G18B全天日程 每帧只出现 1 次 ⇒ 重复由本次恢复引入，不是恢复前就有。"
     note: ""
-start_from: activity=com.zui.calendar.AllInOneActivity
+start_from: activity=com.zui.launcher.drawer.NormalLauncher
 steps:
   - n: 1
-    why: 打开菜单（步骤1）
-    via: rid=iv_more
-    expect: rid=item_title
-    in_page: true
+    why: 用例步骤1：从桌面打开日历
+    via: text=日历
+    expect: activity=com.zui.calendar.AllInOneActivity
   - n: 2
-    why: 进入设置界面（预期1）
+    why: 用例步骤1：菜单选择设置
     via: text=设置
     expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
   - n: 3
-    why: 进入备份与恢复（步骤2）
-    via: text=备份与恢复
-    expect: activity=com.zui.calendar.settings.LenovoSettingsBackupActivity
-  - n: 4
-    why: 选择自定义恢复（步骤2）
-    via: rid=selecte_restore_layout
+    why: 用例步骤2：选择自定义恢复
+    via: rid=selecte_restore_layout,text=自定义恢复
     expect: activity=com.zui.calendar.data.backup.SelectRestoreActivity
+  - n: 4
+    why: 用例步骤3：点击删除，看二次弹窗文案
+    via: rid=restoreLlDeleteLayout,text=删除
+    expect: rid=alertTitle
+    in_page: true
   - n: 5
-    why: 点右上角编辑按钮（步骤3）
+    why: 验证「取消」分支：再进编辑模式
     via: rid=edit_menu
     expect: rid=listviewx_cancel
     in_page: true
   - n: 6
-    why: 点删除，验证二次弹窗（步骤3）
-    via: rid=restoreLlDeleteLayout
-    expect: rid=alertTitle
+    why: 验证左上 ×（取消按钮）能否退出编辑模式
+    via: rid=listviewx_cancel
+    expect: rid=divider_line_view
     in_page: true
   - n: 7
-    why: 选择第一条备份记录进行恢复（步骤4）
-    via: text=日历_2026年12月3日_22时27分18秒
+    why: 用例步骤4：选择其中一条备份进行恢复，取恢复弹窗文案
+    via: rid=text1,text=日历_2026年12月4日_13时40分10秒
     expect: rid=alertTitle
     in_page: true
   - n: 8
-    why: 关闭设置回到日历首页查看事件
-    via: text=关闭
-    expect: activity=com.zui.calendar.AllInOneActivity
+    why: 恢复后核对事件：进纵览「全部」列表
+    via: text=纵览
+    expect: activity=com.zui.calendar.feature.agenda.NewBuildList
+  - n: 9
+    why: 恢复后核对：倒数日分类事件是否在
+    via: rid=tabTitle,text=倒数日
+    expect: rid=bottom_layout
+    in_page: true
+  - n: 10
+    why: 恢复后核对：提醒分类 3 条是否在
+    via: rid=tabTitle,text=提醒
+    expect: rid=bottom_layout
+    in_page: true
+  - n: 11
+    why: 恢复后核对：课程分类与课程表 G177课表 是否在
+    via: rid=tabTitle,text=课程
+    expect: rid=time2
+    in_page: true
+  - n: 12
+    why: 恢复后核对：日程分类（含重复项计数）
+    via: rid=tabTitle,text=日程
+    expect: rid=sub_title
+    in_page: true
+  - n: 13
+    why: 打开菜单进课程表核对 G177课表
+    via: rid=iv_more
+    expect: rid=item_title
+    in_page: true
+  - n: 14
+    why: 进入课程表页核对 G177课表 是否还在
+    via: text=课程表
+    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity

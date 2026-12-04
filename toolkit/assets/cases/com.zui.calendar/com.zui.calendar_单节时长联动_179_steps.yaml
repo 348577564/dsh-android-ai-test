@@ -6,48 +6,46 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_单节时长联动_179
-source_run: 759e1604-ddaa-40c3-88e5-d33fa39207bc
-last_run: 2026-12-02T18:40:17.593
+source_run: bdc6f094-8fdb-4ad4-b8b5-72d0173b123a
+last_run: 2026-12-04T13:00:58.849
 verdict: FAIL
-step_count: 9
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 5
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "课程时间设置页(TimeSlotSettingsActivity)点第1节行右侧\"编辑\"(rid=iv_arrow,1920/3636,996) 弹出「上午课程 第1节」开始/结束时间四列滚轮（默认 开始08:00 / 结束08:50，OCR 逐列实读）。结束时间分钟列按 _system 卡口径在高亮行下方逐格点 3 次（每次实测只 +1 分钟：50→51→52→53），OCR 复核高亮行=08:53 后点确定(rid=button1)→ 二级弹框「是否根据课程时长和休息时长自动调整其他课程？」点确定 → 当帧上午课程列表显示 第1节 08:00-08:53（原 08:50），修改成功落回页面"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "联动实读（确定\"自动调整其他课程\"后，页面 texts 原样）：上午课程4节 → 第1节 08:00-08:53（手改）、第2节 09:03-09:53、第3节 10:03-10:53、第4节 11:03-11:53，即上午后续小节的时刻全部跟着同步到 :53 分（起始 = 上一节结束 + 课间10分钟）；下午课程4节 14:00-14:50 / 15:00-15:50 / 16:00-16:50 / 17:00-17:50 与晚上课程 19:00-19:50 / 20:00-20:50 保持原样未联动 → 「仅上午时段后续小节同步」成立；顶部 layout_lesson_duration「每节课上课时长」=50分钟、layout_break_duration 课间休息=10分钟，均未因手改第1节而变动 → 「每节课上课时长仍保持50分钟不变」成立。口径说明：用例原文说\"后续小节时间同步变为53分钟\"，实测同步的是时刻显示（分钟位变成 :53，如 09:03-09:53），各小节的持续时长仍是 50 分钟（09:03→09:53），与同一句里\"每节课上课时长仍保持50分钟\"不矛盾；若按\"每节时长也变53\"理解则实测不符，已如实记下数字供复核。"
+    note: ""
+  - expect_id: 3
+    status: "FAIL"
+    actual: "冲突已造出：第4节（上午最后一节）结束小时列在高亮下方点 3 次 11→14（OCR 复核高亮=14/53），确定后二级\"是否根据课程时长和休息时长自动调整其他课程？\"选**取消**，保留下午第一节 14:00-14:50 → 页面显示 第4节 11:03-14:53（晚于第5节开始 14:00）。toast 部分符合：点 rid=save_view 完成(3666,222) → 截图 OCR 读到 toast 原文「课程时间有冲突，无法设置」(1919,2084)，act 的 logcat toast 字段同文，页面未保存、仍停在 TimeSlotSettingsActivity。红色部分不符：android_vision 在冲突现场两帧（step19、step20，后者含上午全组+下午组标题）均判 —— 变红的只有发生冲突两行的**时间文字**（第4节 11:03-14:53、第5节 14:00-14:50）；**小节数没变红**：行内编号「第4节」「第5节」为黑色，分组标题旁的小节数「上午课程 4节」「下午课程 4节」也为黑色/灰色；第1/2/3节、每节课上课时长 50分钟、课间休息 10分钟 均未变红。预期要求\"小节数和时间显示为红色\"，实测仅时间标红、小节数未标红 → 本条不符（toast 提示时间冲突这半条成立）。"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 打开更多菜单找课程表入口
-    via: rid=iv_more
-    expect: rid=item_title
-    in_page: true
-  - n: 2
-    why: 进入课程表主页
+    why: 进入课程表页
     via: text=课程表
     expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
-  - n: 3
-    why: 手动创建课程表（前提：造一个 T8 前缀的新课表）
-    via: rid=btnCreateManually
+  - n: 2
+    why: 点添加课程表，新建 G179课表
+    via: rid=action_add_schedule
     expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
-  - n: 4
-    why: 保存新建课程表 T8课表_1202（完成前提的「手动创建课程表」）
-    via: rid=save_view
-    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
-  - n: 5
-    why: 进入课程表列表，找 T8课表_1202 的基本信息编辑页入口
-    via: rid=action_curriculum_table_settings
-    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
-  - n: 6
-    why: 进入 T8课表_1202 的课程表基本信息编辑页（前提落点）
+  - n: 3
+    why: 进 G177课表 编辑页，确认 179 的改动没有污染已保存课表的时间设置
     via: rid=action_schedule
     expect: rid=bottom_bar
     in_page: true
-  - n: 7
-    why: 退出多选编辑态（刚才的「编辑」是批量编辑，不是基本信息编辑页）
+  - n: 4
+    why: 退出课程表列表的编辑态（此模式只提供设为当前/删除，不是要进的页面）
     via: rid=action_schedule
     expect: desc=编辑
     in_page: true
-  - n: 8
-    why: 点课程表行的「设置」进入 T8课表_1202 基本信息编辑页
-    via: rid=tv_schedule_info
-    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
-  - n: 9
-    why: 进入时段设置页（课程时间设置）
+  - n: 5
+    why: 进 G177课表 的课程时间设置，确认第1节仍为默认 08:00-08:50（179 的改动没有串到已保存课表）
     via: rid=layout_time_settings
     expect: activity=com.zui.calendar.feature.timetable.management.TimeSlotSettingsActivity

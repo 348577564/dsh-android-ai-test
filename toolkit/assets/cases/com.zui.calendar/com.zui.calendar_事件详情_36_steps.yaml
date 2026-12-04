@@ -6,36 +6,32 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_事件详情_36
-source_run: da1650b9-bcad-481a-93bf-15e0a6b9ab66
-last_run: 2026-12-02T17:38:57.817
-verdict: FAIL
-step_count: 6
+source_run: 6b458c37-89f0-49d2-9a03-2a80e12d2dd3
+last_run: 2026-12-04T12:47:00.010
+verdict: PASS
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: "FAIL(#323)·版本未知"
+step_count: 2
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "首页(AllInOneActivity, 今天 12-04)右侧日程列表点 rid=agenda_item_text_container「G35备注验证日程」[2799,1996] → 进入 com.zui.calendar.feature.event.info.EventsInfoActivity，标题栏 rid=backtext 文案「日程详情」，页面正文已回显该事件：texts=G35备注验证日程 / 今天 / 12:39–13:39 / 提醒: 15分钟前 / 不重复 / 本地日程，另有 rid=expandable_text=「G35备注内容：验证备注能否保存并查看」→ 成功打开一个已有的日历事件。"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "EventsInfoActivity 详情页 full dump（29 节点）逐项对上预期2：① 事件名称=rid=title「G35备注验证日程」(bounds 264,327-689,404)；② 事件图标=有，视觉模型答标题左侧有一个深灰色图形图标（非色块），且各行行首均带对应小图标（提醒行=铃铛、重复行=循环箭头、账户行/备注行=带横线矩形），底部三个图标=左垃圾桶/中方块带笔/右方块带外指箭头；③ 起止时间=rid=when_datetime「今天」+ rid=when_time「12:39–13:39」（另 event_title_bar 内两行相邻）；④ 提醒时间=rid=event_reminder_layout/rid=reminder_text「提醒: 15分钟前」(desc=15)；⑤ 事件账户=rid=calendar_account_name「本地日程」；⑥ 备注=rid=memo_layout>rid=expandable_text「G35备注内容：验证备注能否保存并查看」（这条事件在用例35 里填过备注，正常显示）；⑦ 位置=该事件未填地点，详情页整棵树与视觉模型均确认**没有**「地点/位置」文字行；⑧ 邀请人=未填，同样**不显示**（vision 明确答整页无「邀请人/参与人」文字行）→ 符合「备注、位置、邀请人如果没有则不显示」。另有 rid=when_repeat「不重复」重复信息。"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "详情页(EventsInfoActivity)与编辑页(EditEventActivity，标题「编辑日程」)同一条事件 G35备注验证日程 逐字段比对，9 项一一对应相同：① 名称 title=G35备注验证日程 ↔ event_title=G35备注验证日程；② 起止 when_datetime=今天 + when_time=12:39–13:39 ↔ start_date=2026年12月4日 周五 12:39、end_date=2026年12月4日 周五 13:39（今天=2026-12-04）；③ 全天形态：详情页显示时刻 12:39–13:39（非全天）↔ 编辑页 is_all_day 未勾选、起止带时分；④ 提醒 reminder_text=提醒: 15分钟前(desc=15) ↔ reminder_minutes_value1=15分钟前(desc=15)；⑤ 重复 when_repeat=不重复 ↔ rrule=不重复；⑥ 事件账户 calendar_account_name=本地日程 ↔ calendar_textview=本地日程；⑦ 备注 expandable_text=「G35备注内容：验证备注能否保存并查看」↔ event_description 同一段文字，逐字相同；⑧ 位置：详情页无该行（未填）↔ 编辑页 location 只是空占位「地点」，两边都无地点数据，一致；⑨ 邀请人：两页都没有邀请人/参与人行（本地日程无该字段），一致。仅页面形态差异、不属事件信息不符：详情页每行行首有图标而编辑页无图标列；编辑页多一条可编辑项「我的状态=忙碌」（不在预期2 列举项内）。"
+    note: "【翻转自检】上次(#323·FAIL)：同一条事件 test18edit 两页对比（activity=EditEventActivity vs EventsInfoActivity）：名称一致（event_title=test18edit ↔ title=test18edit）；；本次判 PASS 的理由：不是缺陷被修复，是样本事件换了：上次（会话323，同版本 9.1.0.167、同机 HA2FHGF6）用 test18edit 那条数据不自洽的重复事件比对，唯一 FAIL 项是重复规则文案两页不一致（编辑页 rrule_layout=每周星期五 ↔ 详情页 when_repeat=每1周的星期三），当时 summary 已写明该事件疑被前几组改重复规则改脏并建议换干净事件复验；本轮该事件已不在机上，无法复现同一现象，也没有人修过。本轮按用例步骤1 选本轮新建、未被动过的单次日程 G35备注验证日程，逐项比出 9 项全部一致，重复行两页同为「不重复」，预期3 在这条样本上成立。上次的重复文案差异本轮未复验、状态未知（重复事件两页差异属用例37 范围，本组随后单独跑）。"
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 打开右上角更多菜单，进纵览找字段最全的事件
-    via: rid=iv_more
-    expect: rid=item_title
-    in_page: true
-  - n: 2
-    why: 进纵览表，按日程分类查找字段最全的事件
-    via: text=纵览
-    expect: activity=com.zui.calendar.feature.agenda.NewBuildList
-  - n: 3
-    why: 纵览表切到日程分类，找字段最全的事件
-    via: text=日程
-    expect: rid=agendaRv
-    in_page: true
-  - n: 4
-    why: 打开带位置+备注的事件 test18edit 详情（用例步骤1/2）
-    via: text=test18edit
-    expect: rid=date_left
-    in_page: true
-  - n: 5
-    why: 打开 test18edit（含位置+备注）事件详情（用例步骤1/2）
-    via: text=test18edit
+    why: 用例36 步骤1：选择一个已有的日历事件打开（用本组用例35 建的带备注日程）
+    via: text=G35备注验证日程
     expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity
-  - n: 6
-    why: 不保存返回详情页，复核详情各字段（预期2/3）
+  - n: 2
+    why: 对比完成，不保存退出编辑页（未改动任何字段）
     via: rid=backtext
     expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity

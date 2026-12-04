@@ -6,37 +6,34 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_重要日倒数_05
-source_run: f2e626b8-02fe-42a7-9f6a-19368bd2bbec
-last_run: 2026-12-02T19:42:42.056
-verdict: FAIL
-step_count: 6
-start_from: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
+source_run: 17482800-fa00-4a8d-a22c-8333c6dc2cbd
+last_run: 2026-12-04T15:19:40.299
+verdict: PASS
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: "FAIL(#348)·版本未知"
+step_count: 2
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "月视图2027年6月、选中2027-06-01：rid=important_day_item_container 内共4条（容器 bounds 止于1878，在 list_frame 内完整可见未截断）：①title=芒种/date_tv=6月6日 周日/remain_days=5 ②title=端午节/date_tv=6月9日 周三/remain_days=8 ③title=父亲节/date_tv=6月20日 周日/remain_days=19 ④title=夏至/date_tv=6月21日 周一/remain_days=20。端午节条目在本月模块内展示；4条全为6月内日期且晚于选中日06-01，天数=目标日-06-01 全部吻合（5/8/19/20）。当月仅4条＜5条上限，无被挤出条目。另：06-01 当天的重要日「儿童节」按既有行为呈现在上方 agenda_item_text_container（rid=title 文本=儿童节），不在倒数模块内。"
+    note: "【翻转自检】上次(#348·FAIL)：选中2027-06-01（六月初，含端午节标注的月份）：右侧倒数模块OCR只读到『G15_0615[14天后]』一条（=该月待发生重要日，倒数值=06-15−06-01=14 ✓），全列表无『端午』条目；同帧月视图grid OCR显示App；本次判 PASS 的理由：版本/设备未变（同机 HA2FHGF6、同版本 9.1.0.167-2026.11.16-release），是上次判错：上次用整屏 OCR 读右侧栏，只抓到 G15_0615[14天后] —— 那是自建倒数日，呈现在 agenda_item_text_container 日程区，不是本用例要看的内置重要日模块 rid=important_day_item_container；且上次把月视图格子 OCR 成「端午在6月17日格」，本次 dump 里端午节条目的 date_tv 明确是 6月9日 周三（remain_days 与选中日算得一致），说明上次是格子位置→日期换算错位。本次改判依据 = android_observe(full) 的 rid 级证据（title/date_tv/remain_days 逐条可读），非整屏 OCR，模块内确有端午节条目。另上次机上有 G15_0615 这条自建倒数日、现已不存在，也印证上次读的是自建区而非内置模块。"
+  - expect_id: 2
+    status: "PASS"
+    actual: "步骤2：月视图横滑从2027-06切到相邻的2027年5月，选中日随翻页变为2027-05-01（表头 rid=top_button_day=1日 / top_button_month=5 / 148 天后）。rid=important_day_item_container 内5条（=5条上限）：①青年节/5月4日 周二/3天 ②立夏/5月6日 周四/5天 ③母亲节/5月9日 周日/8天 ④浴佛节/5月13日 周四/12天 ⑤小满/5月21日 周五/20天。全模块无「端午节」条目（逐条 title 均为5月内节日/节气），内容整体替换为当月重要日；天数=目标日−05-01 全部吻合（3/5/8/12/20）。"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "步骤3切回2027-06：事件14099 表头=6月/1日、179天后，模块4条与步骤1完全一致（芒种6月6日5天/端午节6月9日8天/父亲节6月20日19天/夏至6月21日20天）→ 原月份列表恢复；再把选中日改为2027-06-05（事件14101 表头=6月/5日、183天后），模块逐条 title/date_tv/remain_days=芒种6月6日1、端午节6月9日4、父亲节6月20日15、夏至6月21日16，全部等于目标日−06-05（6-5=1,9-5=4,20-5=15,21-5=16），顺序不变 → 按最新选中日期重算成立。两种情况均无差一。"
+    note: ""
+start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 直接保存（日期已是选中的05-20），免去滚轮
-    via: rid=save_view
-    expect: rid=action_menu_view
-    in_page: true
-  - n: 2
-    why: 重开滚轮，把日期从05-20改为06-15
-    via: rid=countDownLlDate
+    why: 点表头年月，看能否快速切到 2027年6月
+    via: rid=top_button_date_layout
     expect: rid=button_divider2
     in_page: true
-  - n: 3
-    why: 确定日期 2027-06-15
-    via: rid=right_button
-    expect: rid=action_menu_view
+  - n: 2
+    why: 日期滚轮是 Canvas 自绘难控，改用月视图横滑翻页
+    via: text=取消
+    expect: rid=action_add_all_event
     in_page: true
-  - n: 4
-    why: 新建5月倒数日（带入选中日05-20）
-    via: rid=action_add_all_event
-    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
-  - n: 5
-    why: 切到倒数日分类
-    via: text=倒数日
-    expect: rid=countDownLlDate
-    in_page: true
-  - n: 6
-    why: 保存 G15_0520
-    via: rid=save_view
-    expect: activity=com.zui.calendar.AllInOneActivity

@@ -6,69 +6,104 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_新建课程_23
-source_run: 766dbd76-2781-4eda-acb3-0e24eefb18e1
-last_run: 2026-12-02T16:42:09.039
-verdict: PASS
-step_count: 13
+source_run: dabe077a-afd3-4c0e-beb0-e5a134a7d883
+last_run: 2026-12-04T13:05:19.713
+verdict: FAIL
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 17
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "日历从设置面板关闭后回到 AllInOneActivity（2026年12月月视图，今天12-04）→ 点 rid=action_add_all_event(3426,222) 进 NewBuildActivity（左侧分类：提醒/日程/课程/倒数日/生日/纪念日，默认停在「提醒」表单）→ 点 text=课程(576,814) 即跳到**新建课程界面**（activity 仍为 com.zui.calendar.feature.newbuild.NewBuildActivity，标题\"新建事件\"，右侧表单换成课程专用：rid=mCurriculumTvTitle「请输入课程名称」、mCurriculumEtLocation 地点、mCurriculumEtRemark 备注、mCurriculumLlNormalLayout 提醒=上课前15分钟、时段1 开始 2026年12月4日 周五 13:06 / 结束 13:51、mCurriculumLlRepeatLayout 重复=不重复、rid=mCurriculumBtnAddTime 添加其他时段）→ 点名称行后 input「G23课程」，当帧 mCurriculumTvTitle 文本回显 \"G23课程\"，输入成功。前置补充：设置页（GeneralSettingsActivity）从顶部「账号和日历」翻到底部「其它-备份与恢复」通篇无「学生模式」开关，未做任何改动，按当前可用课程功能即为非学生模式。"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "在新建课程界面点提醒行 rid=mCurriculumLlNormalLayout(2496,988)（该行进入时默认显示「上课前15分钟」）→ 弹出标题为「提醒」的单选弹框，读屏树逐条枚举，选项**恰好 5 项、顺序与文案完全一致**：不提醒(1920,1012) / 任务发生时(1920,1162) / 5分钟前(1920,1312) / 15分钟前(1920,1462，rid=text1 且 **checked=true**，即当前默认选中) / 30分钟前(1920,1612)，另有 取消(rid=button2,1920,1872)；列表在 30分钟前 之后到取消按钮之间无更多条目（1612→1872 只剩按钮间距）。默认选中项 15分钟前 与界面行回显「上课前15分钟」一致 → 与预期「不提醒、任务发生时、5分钟前、15分钟前、30分钟前，默认上课前15分钟」逐项相符。"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "事件创建成功：点 rid=save_view(3594,222) 后 logcat toast=「保存成功」并跳回 AllInOneActivity，月视图右侧 12-04 日程列表出现 rid=agenda_item_text_container「G23课程」(2799,2511)。点该条目进 CurriculumInfoActivity，texts 回显「G23课程」「2026年12月4日 周五 13:10 至 13:56」「提醒: 任务发生时」「不重复」，与我设置的开始 13:10/结束 13:56 一致。提醒到期有显示：设备时间 13:07:30 建好、设定触发点 13:10（=开始时间−0分钟），13:10:40 展开通知栏，第 1 条即 com.zui.calendar 通知（rid=alternate_expand_target，bounds [300,192][1620,492]，分组标题「日历」，计数 2）；13:10:45 点「展开」后该条完整内容为「[课程] G23课程」+ 时间戳「现在」+ 正文「12月4日 13:10」，与事件开始时间完全对齐，等待时长 2 分 10 秒（<3 分钟上限）。未判提示音/振动（工具层不可观测）。"
+    note: ""
+  - expect_id: 4
+    status: "FAIL"
+    actual: "重复规则逐个实跑结果：1) 不重复——新建默认即为不重复，详情页回显「不重复」；测完其它规则后再次显式选回不重复并保存，详情回显「2026年12月4日 周五 13:10 至 13:56 / 提醒: 任务发生时 / 不重复」，且该状态下表单不出现「结束日期」行，通过；2) 每周周二——重复页第3项进星期页只勾周二（rid=week3x），提示变「事件将于每1周的周二重复发生」，保存后表单行回显「每1周的星期二」，重开详情回显「每1周的星期二13:10 至 13:56，直到12/4」「每1周的星期二」「提醒: 任务发生时」，回显=所设值、提醒字段仍在，通过；3) 每天——保存后重开详情回显「每天 13:10 至 13:56，直到12/4」「每天」「提醒: 任务发生时」，通过；4) 自定义——无法执行：课程重复页只有 3 个选项（不重复 rid=repeatRlNoRepeat(1920,421) / 每天 rid=repeatRlDaily(1920,670) / 每周 rid=repeatRlCustom(1920,919)，无第4项可滚动，编辑路径与新建路径各取一次全量树、OCR 两帧均只读到 不重复/每天/每周 三行），界面上不存在「自定义」这一档（周期固定「每1周」，无每N天/月、无结束条件 UI），用例要求的第4种规则没有对应控件 → 本条判 FAIL。附带缺陷（复现3次：c23/step35_save_weekly、step40_edit_again、step47_edit3）：编辑已有课程时「课程名称」不回显，rid=mCurriculumTvTitle 显示占位「请输入课程名称」，直接点完成被 toast「请输入课程名称」拦住且停留 EditCurriculumActivity，必须每改一次重复就重输课程名才能保存。附带观察（用例未要求）：重复一旦设为每天/每周，表单自动补「结束日期」行且默认=开始日期（2026年12月4日），详情页因此显示「直到12/4」，重复实际只覆盖当天。另外补强预期2：从未保存的探查新建课程表单读到默认提醒文案=「上课前15分钟」。"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 步骤1：点主页新建按钮，进新建事件页
-    via: rid=action_add_all_event
-    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
+    why: 打开更多菜单，找设置入口以确认当前是否学生模式
+    via: rid=iv_more
+    expect: rid=item_title
+    in_page: true
   - n: 2
-    why: 步骤1：分类栏选「课程」，进新建课程界面
+    why: 进设置页确认学生模式状态
+    via: text=设置
+    expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
+  - n: 3
+    why: 关闭设置面板回到日历主界面
+    via: text=关闭
+    expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 4
+    why: 选「课程」类型，进入新建课程界面
     via: text=课程
     expect: rid=curriculum_ll_item
     in_page: true
-  - n: 3
-    why: 步骤2：打开提醒选项列表，核对选项与默认值
+  - n: 5
+    why: 打开课程提醒选项列表，逐条抄下选项与默认值
     via: rid=mCurriculumLlNormalLayout
     expect: rid=restart
     in_page: true
-  - n: 4
-    why: 步骤2：选择提醒=5分钟前
-    via: text=5分钟前
+  - n: 6
+    why: 提醒选「任务发生时」，便于稍后在上课时刻准时收到提醒通知
+    via: text=任务发生时
     expect: rid=action_menu_view
     in_page: true
-  - n: 5
-    why: 步骤3：调起开始时间选择器
+  - n: 7
+    why: 打开开始时间选择器，把开始时刻调到几分钟之后
     via: rid=mCurriculumLlStartLayout
     expect: rid=button_divider2
     in_page: true
-  - n: 6
-    why: 步骤3：调起结束时间选择器
+  - n: 8
+    why: 打开结束时间选择器
     via: rid=mCurriculumLlEndLayout
     expect: rid=button_divider2
     in_page: true
-  - n: 7
-    why: 步骤3：确定结束时间 17:50
-    via: rid=right_button,text=确定
+  - n: 9
+    why: 确定结束时间 13:56
+    via: rid=right_button
     expect: rid=action_menu_view
     in_page: true
-  - n: 8
-    why: 步骤4：打开重复选项
-    via: rid=mCurriculumLlRepeatLayout
-    expect: activity=com.zui.calendar.feature.curriculum.CurriculumRepeatActivity
-  - n: 9
-    why: 步骤4c：设置重复=每周，看是否出现星期选择
-    via: rid=repeatRlCustom
-    expect: activity=com.zui.calendar.feature.curriculum.CurriculumCustomRepeatActivity
   - n: 10
-    why: 步骤3/4：保存课程事件
+    why: 点完成保存课程，验证事件创建成功
     via: rid=save_view
     expect: activity=com.zui.calendar.AllInOneActivity
   - n: 11
-    why: 点开事件详情核对标题/时间/重复/提醒是否按设置保存
-    via: text=测试课程D23
+    why: 打开 G23课程 详情，核对创建结果（时间/提醒）
+    via: rid=agenda_item_text_container
     expect: activity=com.zui.calendar.feature.curriculum.CurriculumInfoActivity
   - n: 12
-    why: 展开课程通知分组，确认测试课程D23的提醒条目与到达时间
+    why: 展开日历提醒通知，抄清通知内容
     via: rid=expand_button
     expect: rid=notification_more_divider
     in_page: true
   - n: 13
-    why: 展开该条课程提醒通知，读完整提醒文案与时间
-    via: rid=expand_button
-    expect: rid=action0
-    in_page: true
+    why: 保存「不重复」，核对回显并还原事件状态
+    via: rid=save_view
+    expect: activity=com.zui.calendar.feature.curriculum.CurriculumInfoActivity
+  - n: 14
+    why: 回主界面，走一次新建课程路径核对重复页项数（含是否有「自定义」）
+    via: rid=back
+    expect: activity=com.zui.calendar.AllInOneActivity
+  - n: 15
+    why: 走新建课程路径（不保存）核对重复页选项集合
+    via: rid=action_add_all_event
+    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
+  - n: 16
+    why: 新建路径打开重复页，核对是否只有 3 项
+    via: rid=mCurriculumLlRepeatLayout
+    expect: activity=com.zui.calendar.feature.curriculum.CurriculumRepeatActivity
+  - n: 17
+    why: 从左上返回退出未保存的探查课程表单
+    via: rid=backtext
+    expect: activity=com.zui.calendar.AllInOneActivity

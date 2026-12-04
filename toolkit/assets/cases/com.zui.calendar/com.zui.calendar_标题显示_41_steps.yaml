@@ -6,73 +6,49 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_标题显示_41
-source_run: 20024aec-6e5f-4dc0-889e-5fe6bc1a0f84
-last_run: 2026-12-02T17:08:11.134
+source_run: f0b15f54-b499-47ca-8565-eac02fd2170d
+last_run: 2026-12-04T12:11:59.660
 verdict: FAIL
-step_count: 14
-start_from: activity=com.android.settings.SubSettings
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 5
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "预置核对：adb settings get system font_scale = 1.0（系统文字大小=标准），未改动。新建事件页 NewBuildActivity 选「日程」分类，rid=event_title 输入 50 字标题（视图树回读该字段文字与输入串逐字一致），点 rid=save_view「完成」后 toast=保存成功、activity 返回 com.zui.calendar.AllInOneActivity（检查点命中），首页右侧事件列表立即出现该条（rid=agenda_item_text_container，12:12 13:12，2026-12-04）→ 事件创建成功"
+    note: ""
+  - expect_id: 2
+    status: "FAIL"
+    actual: "预期「月视图或周视图下该事件标题只显示一行」在本机该版本不成立：月视图（首页 vp_month 月网格）内不渲染任何事件标题文字——本轮对网格区(0,380~1900,2560)做 OCR，90 行文字全是公历数字+农历/节日，4 日格内只有「4/廿六」，android_vision 复核确认「该格无事件标题文字、无事件色条/圆点」；网格不显示标题，谈不上「只显示一行」。周视图入口在本机不存在：iv_more 菜单只有课程表/纵览/年视图/设置四项（本轮用例42已逐项录到），点日期标题只弹年月日选择器（本轮用例05/51都出现过）。首页右侧事件显示区里该条标题确实渲染 1 行、末尾带省略号（vision 判定），但那是「事件显示部分」不是月视图/周视图，不能顶替这条预期 → 与上次（2026-12-02）FAIL 现象一致，版本/设备/机型未变，非翻转，维持 FAIL"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "菜单 iv_more→纵览，进入 activity=com.zui.calendar.feature.agenda.NewBuildList（检查点命中）。该事件在右侧列表 rid=click_layout(2478,934)，12:12 分组下。标题渲染行数双证：① android_read OCR 限定区域(1850,820~3120,1100) 只返回 1 行「日历标题超长显示验证事件标题共五十字用于检查月视图与纵览表以及事件详...」，bounds y=902~971（单行字高 69px，无第二行）；② android_vision 同图判定=渲染 1 行、末尾为省略号、未与其它文字重叠 → 纵览表下标题只显示一行，符合预期"
+    note: ""
+  - expect_id: 4
+    status: "PASS"
+    actual: "纵览页点该事件(rid=click_layout 2478,934)进入 activity=com.zui.calendar.feature.event.info.EventsInfoActivity（检查点命中，标题栏=日程详情）。android_read OCR 正文区(100,300~3740,800)在该行返回完整 50 字标题「日历标题超长显示验证事件标题共五十字用于检查月视图与纵览表以及事件详情页里标题截断与完整显示是否正确」score=1.0，bounds x=259~2967（未顶到屏幕右缘 3840，说明没有被裁切），单行；android_vision 复核=一行、无省略号、末四字「是否正确」→ 详情页显示全部标题，符合预期"
+    note: ""
+start_from: activity=com.zui.calendar/.AllInOneActivity
 steps:
   - n: 1
-    why: 进显示设置找字体大小
-    via: text=显示和亮度
-    expect: rid=dark_mode_black
-    in_page: true
-  - n: 2
-    why: 进「显示大小和文字」看文字大小是否标准
-    via: text=显示大小和文字
-    expect: rid=icon1
-    in_page: true
-  - n: 3
-    why: 用例步骤1：点新建进入新建事件界面
+    why: 步骤1：点新建进入新建事件页
     via: rid=action_add_all_event
     expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
-  - n: 4
-    why: 切到日程分类（用例：事件）
+  - n: 2
+    why: 步骤1：切到日程分类（用例要的是事件）
     via: text=日程
     expect: rid=busy_layout
     in_page: true
-  - n: 5
-    why: 用例步骤1：点击保存
+  - n: 3
+    why: 步骤1：点击保存（完成）
     via: rid=save_view
     expect: activity=com.zui.calendar.AllInOneActivity
-  - n: 6
-    why: 进日历设置看有无「月视图显示事件/周视图」开关
-    via: text=设置
-    expect: activity=com.zui.calendar.settings.GeneralSettingsActivity
-  - n: 7
-    why: 看「日历内容显示」是否有月视图显示事件条目/圆点的选项
-    via: text=日历内容显示
-    expect: activity=com.zui.calendar.settings.common.LenovoSettingsActivity
-  - n: 8
-    why: 试日期标题区是否为视图切换入口（找周视图）
-    via: rid=top_button_date_layout
-    expect: rid=button_divider2
-    in_page: true
-  - n: 9
-    why: 取消日期选择弹框
-    via: rid=left_button
-    expect: rid=action_add_all_event
-    in_page: true
-  - n: 10
-    why: 用例步骤3：打开菜单进纵览表
-    via: rid=iv_more
-    expect: rid=item_title
-    in_page: true
-  - n: 11
-    why: 进纵览表
+  - n: 4
+    why: 步骤3：进入纵览表
     via: text=纵览
     expect: activity=com.zui.calendar.feature.agenda.NewBuildList
-  - n: 12
-    why: 纵览表切到日程 tab
-    via: text=日程
-    expect: rid=agendaRv
-    in_page: true
-  - n: 13
-    why: 纵览表切到真正的「日程」tab
-    via: text=日程
-    expect: rid=sub_title
-    in_page: true
-  - n: 14
-    why: 点开 50 字标题事件详情
+  - n: 5
+    why: 步骤4：点击该事件进入事件详情
     via: rid=click_layout
     expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity

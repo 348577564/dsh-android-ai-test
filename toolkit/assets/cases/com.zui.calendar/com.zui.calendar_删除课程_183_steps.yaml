@@ -6,83 +6,99 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_删除课程_183
-source_run: a4a01723-6a77-41c0-a458-517bfa353c73
-last_run: 2026-12-03T16:03:28.543
+source_run: fd9f2ef9-8c15-42de-bdbf-93df264fac69
+last_run: 2026-12-04T14:49:49.972
 verdict: PASS
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
 step_count: 17
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "步骤1 走图库导入（action_curriculum_table_import → tv_import_from_gallery → 先弹『请确保图片清晰、完整』提示，点『知道了』→ GalleryPickerActivity 选择照片 → 选第2张缩略图（android_vision 判定为带网格、表头周一~周四的课程表图，即 /sdcard/Pictures/timetable_T172.png）→ CropImageActivity 裁剪页点『完成』→ 约 11 秒后到 activity=...timetable.temp.TempTimetableActivity，标题『确认识别结果』，识别出 2 门课：高等数学@周一第1节、大学英语@周二第1节（与素材一致））。在该页点击单个课程（rid=curriculum_card_view,text=高等数学 @698,728）→ activity=...timetable.temp.**TempEditCourseActivity**，标题 text=『编辑课程』，字段齐全：课程名称=高等数学(etCourseName)、教室(etClassroom)、备注（如老师）(etTeacher)、上课时间=第1节、上课周数=第14周、课程背景色、添加教材；点教室输入『T183教室』→ 控件回显 T183教室（可编辑成立，evidence/case183/step12_editfield/）；点『上课时间』行 → 弹出 Canvas 选择弹框 texts=『1到1节』+ 取消/确定（rid=button2/button1），已点取消未改值。弹框**底部确有『删除课程』按钮**：rid=btnDelete text=『删除课程』center=(1920,1986)（step12/step13/step14 三帧均在）。预期1 三个断言（弹框出现 / 字段可编辑 / 底部有删除课程按钮）全部成立。"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "步骤2：在课程表列表把 导入源表T172 设为当前（多选态 rid=btn_set_default 文案『设为当前课程表』→ 确认弹框『确定设为当前课程表吗？』→ 确定 → toast『已设为当前课程表』），回到 TimetableActivity（toolbar_title=导入源表T172，第14周 11/30~12/4，课已按当前周显示）后点击单个课程 rid=curriculum_card_view,text=高等数学 (698,734) → activity=com.zui.calendar.feature.timetable.course.**CourseListActivity**：浮层面板（bounds 960,356-2880,2276）标题 text=『课程详情』，主体是 **rid=recyclerViewCourses 列表**，1 个条目 rid=clCourseDetail（tvFirstLine=高等数学，tvSecondLine=『第1节 | 第14周 | T183教室』，右侧 rid=ivEdit desc=编辑），工具条另有 desc=关闭 与 text=添加 —— 课程列表确实显示（标题文案是『课程详情』，与用例『课程列表』不同，如实记录）。再点击该列表项 rid=clCourseDetail (1920,702) → activity=...course.**EditCourseActivity**，标题 text=『编辑课程』，回显课程名称=高等数学、教室=T183教室、上课时间=第1节、上课周数=第14周、课程背景色、添加教材，底部 rid=btnDelete=『删除课程』——点击后显示编辑课程弹窗成立（evidence/case183/step26~28）。"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "步骤3 在已保存的 导入源表T172 里对单个课程点弹框底部 rid=btnDelete text=『删除课程』→ 确认弹框出现（activity 仍为 EditCourseActivity，页面级弹框）：texts=『确定删除此课程吗？』，按钮 rid=button2=取消(1619,1456) / rid=button1=删除(2220,1456)（evidence/case183/step29_delclick/）。\n分支一（先走，无损）：点『取消』→ 确认弹框关闭，编辑课程弹框仍在原地（课程内容未被删除，字段回显 高等数学/T183教室/第1节/第14周）；再点该弹框 desc=关闭 → 直接回到 activity=TimetableActivity 课程表页面，周一第1节仍显示 curriculum_card_view text=T183教室（不可点文字含『高等数学』『T183教室』）→ 课程未被删除 ✓。如实记录：用例写『点取消…返回课程表页面』，实际是取消只关掉确认框、需再关编辑弹框才回到课程表页（且回到课程表页时课程详情列表层也一并收掉了）。\n分支二（真删）：重新点周二第1节 curriculum_card_view text=大学英语 → 课程详情列表 rid=clCourseDetail（第1节 | 第14周）→ 编辑弹框 → 底部『删除课程』→ 确认弹框点『删除』→ **toast『课程删除成功』**，页面**返回课程表页面 activity=TimetableActivity**，该格 curriculum_card_view(1396,734) 已无文字，整页 texts 里不再有『大学英语』，只剩 周一第1节 高等数学/T183教室 → 该课程被删除 ✓。本轮删除对象＝导入源表T172 里的『大学英语』（182 建的 空课表T176 两门课一条未删）。预期3 两个分支全部成立。"
+    note: ""
 start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 
+    why: 打开导入菜单
+    via: rid=btn_import
+    expect: rid=action_add_all_event
+    in_page: true
+  - n: 2
+    why: 打开更多菜单
     via: rid=iv_more
     expect: rid=item_title
     in_page: true
-  - n: 2
-    why: 
+  - n: 3
+    why: 进入课程表页
     via: text=课程表
     expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
-  - n: 3
-    why: 
-    via: rid=btnDone
-    expect: rid=alertTitle
-    in_page: true
   - n: 4
-    why: 
+    why: 打开导入课程表菜单
     via: rid=action_curriculum_table_import
     expect: rid=tv_import_from_camera
     in_page: true
   - n: 5
-    why: 
+    why: 图库导入课程表（步骤1素材：/sdcard/Pictures/timetable_T172.png）
     via: rid=tv_import_from_gallery
     expect: rid=alertTitle
     in_page: true
   - n: 6
-    why: 
+    why: 选中第2张缩略图（课程表图 timetable_T172.png）
     via: rid=iv_thumbnail
     expect: activity=com.zui.calendar.feature.timetable.crop.CropImageActivity
   - n: 7
-    why: 
+    why: 裁剪完成，开始解析（约7秒）
     via: rid=btnDone
     expect: activity=com.zui.calendar.feature.timetable.temp.TempTimetableActivity
   - n: 8
-    why: 
+    why: 步骤1：确认识别结果页点击单个课程
     via: rid=curriculum_card_view,text=高等数学
     expect: activity=com.zui.calendar.feature.timetable.temp.TempEditCourseActivity
   - n: 9
-    why: 
-    via: text=关闭
-    expect: activity=com.zui.calendar.feature.timetable.temp.TempTimetableActivity
+    why: 预期1：验证Temp弹框里的选择类字段可点开编辑
+    via: rid=llCourseTime
+    expect: rid=npTitle
+    in_page: true
   - n: 10
-    why: 
-    via: rid=btnCancel
-    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
+    why: 保存对高等数学的编辑，回到确认识别结果页
+    via: text=完成
+    expect: activity=com.zui.calendar.feature.timetable.temp.TempTimetableActivity
   - n: 11
-    why: 
-    via: rid=action_curriculum_table_settings
-    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
+    why: 下一步：把识别结果保存为课程表
+    via: rid=btn_next
+    expect: activity=com.zui.calendar.feature.timetable.temp.TempConfirmTimetableActivity
   - n: 12
-    why: 
-    via: text=复验170基线表
-    expect: activity=com.zui.calendar.feature.timetable.management.EditTimetableActivity
+    why: 完成：保存导入的课程表
+    via: rid=btn_finish
+    expect: activity=com.zui.calendar.feature.timetable.management.TimetableListActivity
   - n: 13
-    why: 
-    via: text=关闭
-    expect: activity=com.zui.calendar.feature.timetable.display.TimetableActivity
+    why: 把导入源表T172设为当前课程表
+    via: rid=btn_set_default
+    expect: rid=message
+    in_page: true
   - n: 14
-    why: 
-    via: rid=curriculum_card_view
+    why: 步骤2：已保存课程表里点击单个课程
+    via: rid=curriculum_card_view,text=高等数学
     expect: activity=com.zui.calendar.feature.timetable.course.CourseListActivity
   - n: 15
-    why: 
+    why: 删除分支：打开大学英语的课程列表（本轮指定删除对象）
+    via: rid=curriculum_card_view,text=大学英语
+    expect: activity=com.zui.calendar.feature.timetable.course.CourseListActivity
+  - n: 16
+    why: 进大学英语的编辑弹窗
     via: rid=clCourseDetail
     expect: activity=com.zui.calendar.feature.timetable.course.EditCourseActivity
-  - n: 16
-    why: 
+  - n: 17
+    why: 删除分支：点底部删除课程
     via: rid=btnDelete
     expect: rid=alertTitle
-    in_page: true
-  - n: 17
-    why: 
-    via: rid=toolbar_title
-    expect: rid=dialog_title
     in_page: true

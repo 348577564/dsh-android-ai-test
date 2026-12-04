@@ -6,36 +6,41 @@
 # 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。
 # 注意：这是**上一次**的实测路径，不是唯一正确路径。
 case: com.zui.calendar_新建备注_35
-source_run: 8f2fb4e1-1e9d-4f2f-92d4-3eb6f1bc9985
-last_run: 2026-12-02T17:04:30.293
+source_run: faaa8105-6c58-489c-bc48-605f2e88a5db
+last_run: 2026-12-04T12:39:04.262
 verdict: PASS
-step_count: 6
-start_from: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
+app_version: "9.1.0.167-2026.11.16-release"
+reversal_note: ""
+step_count: 4
+checks:
+  - expect_id: 1
+    status: "PASS"
+    actual: "点 rid=action_add_all_event 后 activity=com.zui.calendar.feature.newbuild.NewBuildActivity，页面标题 text=新建事件，左侧分类 提醒/日程/课程/倒数日/生日/纪念日，右侧有 请输入提醒(标题框 rid=reminder_title)、时间、重复、备注(rid=reminderDescription)、完成(rid=save_view)"
+    note: ""
+  - expect_id: 2
+    status: "PASS"
+    actual: "日程表单 rid=event_description 的 text 由占位「备注」变为「G35备注内容：验证备注能否保存并查看」，标题 rid=event_title text=G35备注验证日程，两值均留在输入框内（当帧 dump 节点回显）"
+    note: ""
+  - expect_id: 3
+    status: "PASS"
+    actual: "点 rid=save_view 后 toast=保存成功、回到 AllInOneActivity，右侧日程列表出现 agenda_item_text_container「G35备注验证日程」；点它进入 com.zui.calendar.feature.event.info.EventsInfoActivity（页面标题 text=日程详情），详情显示标题 G35备注验证日程、今天 12:39–13:39、提醒: 15分钟前、不重复、本地日程，备注以 rid=expandable_text 完整显示「G35备注内容：验证备注能否保存并查看」"
+    note: ""
+start_from: activity=com.zui.calendar.AllInOneActivity
 steps:
   - n: 1
-    why: 步骤2：切到「日程」分类新建事件（用例的"事件"）
+    why: 点击新建按钮，进新建事件界面
+    via: rid=action_add_all_event
+    expect: activity=com.zui.calendar.feature.newbuild.NewBuildActivity
+  - n: 2
+    why: 选「日程」分类（用例说填事件标题，日程为日历事件）
     via: text=日程
     expect: rid=busy_layout
     in_page: true
-  - n: 2
-    why: 步骤3：保存事件
+  - n: 3
+    why: 点「完成」保存事件
     via: rid=save_view
     expect: activity=com.zui.calendar.AllInOneActivity
-  - n: 3
-    why: 打开更多菜单，进纵览表核对事件是否保存
-    via: rid=iv_more
-    expect: rid=item_title
-    in_page: true
   - n: 4
-    why: 进纵览表核对 35备注T2
-    via: text=纵览
-    expect: activity=com.zui.calendar.feature.agenda.NewBuildList
-  - n: 5
-    why: 纵览表筛选「日程」分类
-    via: text=日程
-    expect: rid=agendaRv
-    in_page: true
-  - n: 6
-    why: 步骤3：打开事件详情查看备注
-    via: rid=click_layout
+    why: 点开刚保存的事件查看详情
+    via: text=G35备注验证日程
     expect: activity=com.zui.calendar.feature.event.info.EventsInfoActivity
