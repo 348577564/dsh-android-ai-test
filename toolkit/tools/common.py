@@ -1153,79 +1153,26 @@ def evidence_paths(base_dir: str | None, name: str | None) -> tuple[Path, Path, 
     证据没有归属（多轮运行叠加、想删某次无从下手、只增不减）。
 
     没有运行目录（工具被单独调用、没开会话）时退到
-    `storage/evidence/_orphan/<会话标签>/stepNN/`（见下）。
+    ## 无运行目录时：落 loose 区 `storage/evidence/<标签>/`
 
-    ## 无运行目录时：落 _orphan/，并留下"为什么没有归属"
-
-    ★ 2026-11-13 修：以前退到 `storage/evidence/<name>/`，而 name 走
-      auto_name() → `<sid>/stepNN`。sid 为空时返回的是 f"{None}/step01"，
-      落盘后成了 `storage/evidence/None/step01/` —— 目录名是个字面量 "None"，
-      事后既看不出属于哪次运行，也分不清是哪个 Group 跑的。
-      （实测 2026-11-12 22:21–22:24 攒了 48 个这样的目录、约 28MB，
-      库里 0 条事件，全靠人肉反推。）
-
-     现在：
-       · 落点固定 `_orphan/<会话标签>/stepNN/`，一眼能看出是"孤儿证据"；
-       · 目录里写 `_orphan.json`（orphan / session / ts / hint），
-         并往 `storage/orphan_evidence.log` 追加一行，事后能对上时间线。
-      不用 meta.json 承载这个标记：meta 是 capture() 晚一步才写的，
-      采集失败时根本不产生 meta —— 而没有归属恰恰是要留痕的那种失败。
-
+      标签由 `auto_name()` 给（有会话=`<sid>`，没会话=`nosession`），
+      所以目录名本身就写着"这次动作归谁"，不需要额外的孤儿标记。
+      正常走不到这里：碰设备的工具都要先过 `guard_terminated`，
+      没有活跃会话就地拒绝。
     ## name 由调用方给
 
       传了就按传的；没传走 auto_name()，生成 `<会话标签>/stepNN`。
     """
     if not name:
         name = auto_name()
-    orphan = False
     if base_dir:
         d = Path(base_dir)
     else:
         run = current_record_dir()
-        if run:
-            d = run / "evidence"
-        else:
-            # 没运行目录 = 没会话（或指针刚被 finish 清掉）→ 孤儿证据
-            orphan = True
-            d = DEFAULT_EVIDENCE_DIR / "_orphan"
+        d = (run / "evidence") if run else DEFAULT_EVIDENCE_DIR
     d = d / name
     d.mkdir(parents=True, exist_ok=True)
-    if orphan:
-        _note_orphan_evidence(d)
     return d / "shot.png", d / "dump.xml", d / "meta.json"
-
-
-def _note_orphan_evidence(d: Path) -> None:
-    """孤儿证据留痕：写 sidecar 标记 + 追加一行日志。失败不外抛。
-
-    为什么不写在 meta.json 里：meta 是 capture() 晚一步才写的，而且
-    capture 失败时根本不会产生 meta —— 而"这次调用没归属"正是要留痕的
-    那种失败场景。sidecar 由本函数立刻落盘，不依赖后续流程。
-    """
-    try:
-        from db import current_session
-        sid = current_session()
-    except Exception:  # noqa: BLE001
-        sid = None
-    try:
-        marker = d / "_orphan.json"
-        marker.write_text(json.dumps({
-            "orphan": True,
-            "session": sid,
-            "ts": datetime.now().isoformat(timespec="seconds"),
-            "hint": ("这次调用没有当前运行目录（run_history/.current 不存在），"
-                     "证据无法归属到任何一次运行；结论要能复核，"
-                     "请先 session.py start 再操作。"),
-        }, ensure_ascii=False, indent=2), encoding="utf-8")
-    except OSError:
-        pass
-    try:
-        log = STORAGE_DIR / "orphan_evidence.log"
-        with log.open("a", encoding="utf-8") as fh:
-            fh.write(f"{datetime.now().isoformat(timespec='seconds')}\t"
-                     f"session={sid}\t{d}\n")
-    except OSError:
-        pass
 
 
 def log_crash_event(crash: dict | None, verdict: dict | None, info: dict,
@@ -1867,6 +1814,65 @@ def screen_view(xml_text: str, *, mode: str = "nav",
     }
 
 
+def _set_handle_env(raw) -> None:
+    """`--handle <sid>` → 本次调用的归属。带了句柄，句柄就是唯一真值。
+
+    工具拿 sid 回库校验两件事，任一不成立就地报错、**不碰设备、不落证据**：
+    ① 这个会话还开着吗（`status == "running"`）；
+    ② 它自己的运行目录是哪个（`sessions.run_id` → `run_history/<uuid>`）。
+
+    通过后把 sid 与运行目录写进本进程环境 —— `ANDROID_TEST_SESSION_ID` /
+    `ANDROID_TEST_RECORD` 是既有解析链的最优先来源
+    （`db.current_session()`、`runtime.current_record_dir()` 都先看 env），
+    所以只在这里写一次，act/observe/read/state 全链路无需各自改造就都认这个句柄。
+
+    没带句柄时什么都不做：归属退到 `storage/current_session` 里那个会话号
+    （人工在终端上直接跑工具时的默认落点），同样由库派生运行目录。
+    """
+    text = str(raw).strip().lstrip("#")
+    if not text.isdigit():
+        _reject_handle(f"句柄「{raw}」不是会话编号：`--handle` 只收 session.py start "
+                       f"返回的 sid（纯数字）", raw)
+        return
+    sid = int(text)
+    from db import get_db, run_dir_path
+    row = get_db().get_session(sid) or {}
+    if not row:
+        _reject_handle(f"句柄 #{sid} 在库里不存在（会话没建起来，或编号拿错了）", raw)
+    status = row.get("status")
+    if status != "running":
+        _reject_handle(f"会话 #{sid} 已不在运行中（status={status}，"
+                       f"finished_at={row.get('finished_at')}）：本次调用被拒绝，"
+                       f"证据不会落进任何会话", raw)
+    run = run_dir_path(row.get("run_id"))
+    if run is None or not run.is_dir():
+        _reject_handle(f"会话 #{sid} 的运行目录已回收（run_id={row.get('run_id')}）："
+                       f"证据无处可落", raw)
+    os.environ["ANDROID_TEST_SESSION_ID"] = str(sid)
+    os.environ["ANDROID_TEST_RECORD"] = str(run)
+
+
+class _HandleAction(argparse.Action):
+    """解析到 `--handle` 就地生效 —— 不在六个工具里各插一行调用。
+
+    为什么在 action 里做而不是等 `parse_args()` 返回后再由调用方补一步：
+    那样六个工具各要补一行，漏一个就是"参数收下了、归属没换"的静默失效 ——
+    而这类漏写恰恰发生在最不该漏的设备动作路径上。
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        _set_handle_env(values)
+
+
+def _handle_arg(p):
+    """`--handle` 的**唯一**定义处。"""
+    return p.add_argument("--handle", action=_HandleAction, default=None,
+                         help="会话归属句柄：session.py start 返回的 sid。"
+                              "带上它，本次调用的证据只落进该会话的运行目录，"
+                              "会话已收尾则直接拒绝执行")
+
+
 def add_common_args(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
     p.add_argument("--serial", default=None, help="多设备时指定 adb serial")
     p.add_argument("--dir", default=None, help="证据根目录（默认 storage/evidence）")
@@ -1884,6 +1890,7 @@ def add_common_args(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
                         "不声明默认点同意")
     p.add_argument("--perm", default=None,
                    help="配合 --perm-action：权限类型标记（如 media_images/camera）")
+    _handle_arg(p)
     p.add_argument("--expect", default=None, dest="expect", type=_expect_arg,
                    help="检查点（**仅 act 用**）：动作后校验落点。"
                         "形如 activity=EditTimetableActivity 或 rid=et_schedule_name，"
@@ -1945,6 +1952,8 @@ def add_common_args_all_subcommands(p: argparse.ArgumentParser) -> None:
         ("--perm", {"default": argparse.SUPPRESS, "help": argparse.SUPPRESS}),
         ("--expect", {"type": _expect_arg, "default": argparse.SUPPRESS,
                       "dest": "expect", "help": argparse.SUPPRESS}),
+        ("--handle", {"action": _HandleAction, "default": argparse.SUPPRESS,
+                      "help": argparse.SUPPRESS}),
     ]
     subparsers = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
     for sp in subparsers:
@@ -1953,6 +1962,34 @@ def add_common_args_all_subcommands(p: argparse.ArgumentParser) -> None:
             for flag, kw in specs:
                 if flag not in existing:
                     choice.add_argument(flag, **kw)
+
+
+_HANDLE_REJECT_LOG = "handle_rejections.log"
+
+
+def _reject_handle(msg: str, raw: str | None) -> None:
+    """句柄不可用 → 报错退出（**不碰设备、不落任何证据**）。
+
+    为什么不退到磁盘指针：退回去就等于"把证据写进别人家"，那正是句柄要根治的
+    失效模式。宁可这一次调用白跑、让调用方重新 start。
+
+    为什么不走 emit(ok=False)：emit 的失败台账 `_log_tool_fail` 按**当前会话**
+    落账，而"当前会话"正是本次要拒绝裁决的那个指针 —— 用它记账等于把 A 的
+    失败算到 B 头上。这里单独记一份 `storage/handle_rejections.log`，
+    与 guard_rejections.log 同构（谁在什么时候被拒、拒于哪一步）。
+    """
+    line = (f"{datetime.now().isoformat(timespec='seconds')}\t"
+            f"handle={raw!r}\ttool={Path(sys.argv[0]).name}\t{msg}")
+    try:
+        with (STORAGE_DIR / _HANDLE_REJECT_LOG).open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass  # 旁路台账，写不进也不能盖掉报错本身
+    print(json.dumps({"ok": False, "handle_rejected": True, "error": msg,
+                      "hint": ("先 `session.py start --case <编号>` 拿新 sid，"
+                               "之后每次设备调用都带 handle=<新 sid>")},
+                     ensure_ascii=False))
+    raise SystemExit(2)
 
 
 def emit(ok: bool, payload: dict) -> None:
@@ -2045,15 +2082,14 @@ def guard_terminated(tool: str) -> None:
         sid = current_session()
         if not sid:
             # ★ fail-closed（2026-12-03 用户裁决「只要操作设备的一律拒绝」）。
-            #   旧行为是无会话静默放行 —— #367 事故的温床：证据落进
-            #   evidence/_orphan，事件流和 summary 脱节，全程零报错。
+            #   旧行为是无会话静默放行 —— #367 事故的温床：设备动作发生了、
+            #   证据和事件流却没有归属，全程零报错。
             emit(False, {
                 "rejected": True,
                 "error": f"无活跃会话：拒绝执行 {tool}（设备操作 fail-closed）",
                 "hint": ("先开会话：session.py start --case <编号>。"
-                         "刚 finish 过就不要再碰设备 —— 证据会落 _orphan，"
-                         "finish 的孤儿闸门会拦。只探环境用 android_env"
-                         "（不碰 UI、免会话）。"),
+                         "刚 finish 过就不要再碰设备 —— 那个 handle 已失效，"
+                         "工具会拒绝。只探环境用 android_env（不碰 UI、免会话）。"),
             })
             sys.exit(3)
         if recording_issues(STORAGE_DIR, sid):

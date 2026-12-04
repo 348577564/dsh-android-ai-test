@@ -147,7 +147,7 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 ### ⚠️ 一条用例 = 一个会话
 
 **一次 `start` 只跑一条用例，`finish` 之后才 `start` 下一条。**
-哪怕派给你的是 3-5 条，也是一条一条来，不是开一个会话连跑完。
+一条一派：你手上永远只有一条，不存在"开一个会话连跑几条"。
 
 ```
 ① start  → 跑第 1 条 → check 逐条勾 → finish    ← 这条结束
@@ -870,9 +870,8 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
   工具已自动落 crash.log + crash 事件，`finish` 会把崩溃汇进 `anomalies` 异常标注
   （列表/详情页有徽章），你在 summary 写一行崩的进程与现象即可
 - `anomalies` 不止崩溃一类：`pass_with_crash`（其它进程崩但结论 PASS）/ `fail_with_crash` /
-  `verdict_flip`（上次 FAIL 这次 PASS）/ `ack_override`（孤儿证据或崩溃词被人工确认）/ 
-  `orphan_evidence`（finish 后又动了设备）/ `tool_retry`（同目标重试过多）。徽章 = 「结论成立，
-  但有值得复查的背景」，不是第五种结论
+  `verdict_flip`（上次 FAIL 这次 PASS）/ `ack_override`（崩溃词被人工确认）/ `tool_retry`（同目标
+  重试过多）/ `llm_error`。徽章 = 「结论成立，但有值得复查的背景」，不是第五种结论
 - summary 写明崩的包、类型（CRASH/ANR）并附 crash.log 证据路径；工具已自动取证，**不用你读栈**
 - 为什么不是 BLOCKED：BLOCKED 的语义是「没机会验证、没有结论」，会把真实质量信号稀释掉；
   崩溃无论偶发必现都是问题，FAIL 让人复查比 BLOCKED 安全
@@ -894,7 +893,6 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 > - 「没有对上用例清单」—— PASS 的 expect_id 不属于本用例的清单
 > - 「检测到 N 个**被测/关联包**崩溃——不能判 PASS」—— 其它进程崩溃不拦 PASS（会进异常标注）
 > - 「自上一次勾选之后没有产生新的截图/视图树 —— 不能连着打勾。」—— 两次 check 之间没有新的带证据事件，先做一步看一眼
-> - 「检测到孤儿证据（finish 之后又动了设备）——不能收尾」—— finish 后误碰设备留下的帧。确认那几帧不是用例证据后加 `--ack-orphan` 重收（ack 落库可审计）
 > - 「summary 检出疑似崩溃词——请确认后重收」—— summary 转述里带了"崩溃/ANR"字样但会话实际没崩。确认是误报后加 `--ack-crash` 重收；真崩了走 FAIL，别 ack
 >
 > 另外：**没开会话（或会话已收尾）时一切碰设备的动作都会被硬拒**——先 `start`；崩溃终态后确实要续跑，用 `session.py resume --id N --note "确认偶发/已恢复前置"`（写清理由，二次确认）
@@ -908,6 +906,27 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 & "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" abandon `
     --id N --reason "作废：装机冒烟，不是用例"
 ```
+
+### ★ 归属句柄：`start` 回一个 sid，之后每次设备调用都带上 `handle=`
+
+`session.py start` 除了 `record_dir`，还会回一行 `{"sid":N,"handle":"N"}`。**这个 N 就是本次运行的归属句柄**：
+从 start 之后到 finish 为止，每一次设备调用（`android_act` / `android_observe` / `android_read` /
+`android_state` / `android_gesture` / `android_system`）都带 `handle=N`（命令行工具就是 `--handle N`）。
+
+**为什么非要带**：证据归属只有一个来源 —— **库里的 `sessions.run_id`**。工具拿 sid 回库查两件事：
+**这个会话还开着吗**、**它自己的运行目录是哪个**；任一不成立就地报错 `handle_rejected`，
+**不碰设备、不落证据**。宁可一次调用白跑。库里翻出过两次真实串档：
+
+- 2026-12-02：会话 304 还在跑，后起的 305 把它顶掉 → 304 后半程 23 帧证据全部无家可归，
+  而那条用例的结论正是靠这些帧撑着的。
+- 2026-12-04：一个已经收到「中止」通知、其实没死的执行者继续截图 → 帧**静默**写进另一个会话
+  454 的运行目录（case128 家里躺着 case120 的标签）：归属看着是对的，内容是别人的。
+
+**看到 `handle_rejected` 怎么办**：它的意思就是「这个会话已经结束」（被收尾 / 被作废 / 编号拿错）。
+立刻停手把情况如实报回去 —— **不要换参数重试，更不要"去掉 handle 再试一次"绕过保护**，
+不带句柄的调用不受这层保护。要接着干就重新 `start` 拿新句柄。
+
+一条用例一个会话、一个句柄；**不跨用例复用句柄**（上一条已 finish，它的句柄会被拒）。
 
 ### ⚠️ 临时验证 / 探针：开会话时就加 `--diag`
 

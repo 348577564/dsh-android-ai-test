@@ -1209,8 +1209,15 @@ class SessionDB:
         conn = self._conn()
         out = {"target_related": 0, "other": 0, "unknown": 0, "other_procs": []}
         rows = conn.execute(
-            "SELECT json_extract(data_json,'$.scope') AS sc,"
-            "       json_extract(data_json,'$.entry.process') AS pr"
+            # ⚠️ 路径必须是 `$.crash.scope`：kind='crash' 事件的 data_json 就是
+            #    act/observe 的 info，崩溃信息挂在 info["crash"] 底下，顶层没有
+            #    scope 键。写错时每条崩溃都掉进 unknown 桶（unknown 按设计拦 PASS），
+            #    2026-12-04 的「其它进程崩溃不改判」口径于是整个失效 —— 会话 466
+            #    就是被这条拖成 FAIL 的。COALESCE 保留顶层读法，兼容将来的形状。
+            "SELECT COALESCE(json_extract(data_json,'$.crash.scope'),"
+            "                 json_extract(data_json,'$.scope')) AS sc,"
+            "       COALESCE(json_extract(data_json,'$.crash.process'),"
+            "                json_extract(data_json,'$.entry.process')) AS pr"
             " FROM events WHERE session_id=? AND kind='crash'",
             (session_id,)).fetchall()
         if not rows:

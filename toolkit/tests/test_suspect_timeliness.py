@@ -205,12 +205,14 @@ def _():
     hits = {fid for fid, actual in rows if suspect("", actual)}
     assert len(hits) <= 5, "命中 %d 条，判据过宽会大面积误报: %s" % (
         len(hits), sorted(hits)[:20])
-    # 两个已确认样本**只在该库确实含它们时**才强制命中。全新安装的库被清空过，
-    # 没有这些历史 id，不该因此判失败；有历史数据的库则照常强校验。
-    all_ids = {r[0] for r in rows}
-    for sid in (619, 1169):
-        if sid in all_ids:
-            assert sid in hits, "真库 #%d 是已知正样本，必须命中" % sid
+    # 两个已确认样本按**文本指纹**认，不按 finding id：id 是每台机器自己的库
+    # 序列，换机器或清过库就对不上号（本机 #619 其实是「成功进入日历设置页面」，
+    # 跟样本毫无关系 —— 按 id 断言必挂，而且挂得让人以为检测器坏了）。
+    # 库里没有这两个样本时不强制命中（全新安装的库本来就被清空过）。
+    for frag in (REAL_619, REAL_1169):
+        mine = {fid for fid, actual in rows if frag[:40] in (actual or "")}
+        if mine:
+            assert mine <= hits, "真库已知正样本必须命中: %s" % sorted(mine)
 
 
 def main():

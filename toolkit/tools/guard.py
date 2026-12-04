@@ -6,7 +6,7 @@
 ## 为什么必须有（真实事故 #367，2026-12-01）
 
 两个执行子 Agent 同时上了设备：G21 没 start 会话就直接 act，27 帧证据落进
-`storage/evidence/_orphan/066–092`；G20 finish 后 G21 才 start #367 补录复核段。
+证据散落在会话 066–092 名下；G20 finish 后 G21 才 start #367 补录复核段。
 结果 #367 的事件流与 summary 完全错位、联想设置崩溃漏报成 PASS，
 人工对账三轮才定位。此前「一次只派一个执行者」全靠主 Agent 自觉，
 自觉被连续穿透（G21 越权 + 主 Agent 验收漏检 + 崩溃口径空窗）。
@@ -20,7 +20,7 @@
       进程内模块级 fd 缓存 → 同进程重复调用（act 内部再 try_connect）不死锁。
 
   层2 `require_active_session(tool)` —— 无会话拒绝设备操作：
-      证据要么落进会话、要么根本不产生；`_orphan/` 从「静默兜底」变成
+      证据要么落进会话、要么根本不产生；loose 区从「静默兜底」变成
       「只可能来自 bug」。会话语义的接线点在 `common.guard_terminated`
       （act/observe/system/gesture/state/read/logcat 七个工具已在调它），
       本函数给不走 guard_terminated 的旁路（perm 写操作）用。

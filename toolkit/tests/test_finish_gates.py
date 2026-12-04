@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """session.py finish 双闸门 + --force 删除 + doctor 对账单测（层3+层5 防线）。
 
-- 孤儿闸门：会话窗内 evidence/_orphan 有新增 → finish 拒绝，需 --ack-orphan
 - 崩溃词闸门：PASS + summary 提崩溃 + 库里 0 crash 事件 → 拒绝，需 --ack-crash
   （否定式「无崩溃 / crash_events=0 / 未发生 ANR」不误伤）
 - start --force 已删（2026-12-03 用户裁决：直接删掉；argparse rc=2）
@@ -68,17 +67,6 @@ def _cli(fx: _Fx, *argv: str, timeout: int = 120):
                           timeout=timeout)
 
 
-def _touch_orphan(fx: _Fx, name: str = "case999/step01/dump.xml",
-                  age_seconds: float = 0.0) -> Path:
-    p = fx.tmp / "evidence" / "_orphan" / name
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("<hierarchy/>", encoding="utf-8")
-    if age_seconds:
-        t = time.time() - age_seconds
-        os.utime(p, (t, t))
-    return p
-
-
 def _make_valid_pass(fx: _Fx, sid: int, png: Path):
     png.parent.mkdir(parents=True, exist_ok=True)
     png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
@@ -86,57 +74,6 @@ def _make_valid_pass(fx: _Fx, sid: int, png: Path):
                          evidence="storage/tmp/_finish_gate_evidence.png")
     fx.db.add_finding(sid, "PASS", expect="预期1 演示", actual="全部通过",
                       event_ids=[ev])
-
-
-# ── 孤儿闸门 ─────────────────────────────────────────────────────
-def case_orphan_blocks_finish():
-    fx = _Fx()
-    try:
-        sid = fx.db.start_session("孤儿测试", "i", None)
-        _touch_orphan(fx)
-        r = _cli(fx, "finish", "--id", str(sid), "--status", "BLOCKED",
-                 "--summary", "s")
-        assert r.returncode != 0, "窗内孤儿证据应拦住 finish"
-        blob = r.stdout + r.stderr
-        assert "--ack-orphan" in blob and "孤儿证据文件" in blob, blob[:400]
-    finally:
-        fx.__exit__()
-    print("orphan_blocks_finish ok")
-
-
-def case_orphan_ack_passes_and_logs():
-    fx = _Fx()
-    try:
-        sid = fx.db.start_session("孤儿ack", "i", None)
-        _touch_orphan(fx)
-        r = _cli(fx, "finish", "--id", str(sid), "--status", "BLOCKED",
-                 "--summary", "s", "--ack-orphan")
-        assert r.returncode == 0, \
-            f"ack 后应放行: out={r.stdout[:300]} err={r.stderr[:300]}"
-        assert '"ok"' in r.stdout, r.stdout[:300]
-        rows = fx.db._conn().execute(
-            "SELECT data_json FROM events WHERE session_id=? AND kind='ack'",
-            (sid,)).fetchall()
-        assert len(rows) == 1, f"应落 1 条 ack 事件，实际 {len(rows)}"
-        data = json.loads(rows[0][0])
-        assert data.get("ack_orphan") is True, data
-    finally:
-        fx.__exit__()
-    print("orphan_ack_passes_and_logs ok")
-
-
-def case_stale_orphan_does_not_block():
-    fx = _Fx()
-    try:
-        sid = fx.db.start_session("旧孤儿", "i", None)
-        _touch_orphan(fx, name="case111/step01/dump.xml", age_seconds=3600)
-        r = _cli(fx, "finish", "--id", str(sid), "--status", "BLOCKED",
-                 "--summary", "s")
-        assert r.returncode == 0, \
-            f"窗前旧孤儿不应拦: out={r.stdout[:300]} err={r.stderr[:300]}"
-    finally:
-        fx.__exit__()
-    print("stale_orphan_does_not_block ok")
 
 
 # ── 崩溃词闸门 ───────────────────────────────────────────────────
@@ -244,61 +181,6 @@ def case_real_crash_phrasing_flagged():
     finally:
         fx.__exit__()
     print("real_crash_phrasing_flagged ok")
-
-
-def case_ack_orphan_noop_not_logged():
-    """★ O3 回归：带了 --ack-orphan 但没有孤儿 → 不写无对象的 ack 事件。"""
-    fx = _Fx()
-    try:
-        sid = fx.db.start_session("空ack", "i", None)
-        r = _cli(fx, "finish", "--id", str(sid), "--status", "BLOCKED",
-                 "--summary", "s", "--ack-orphan")
-        assert r.returncode == 0, (r.stdout + r.stderr)[:300]
-        rows = fx.db._conn().execute(
-            "SELECT COUNT(*) FROM events WHERE session_id=? AND kind='ack'",
-            (sid,)).fetchone()
-        assert rows[0] == 0, "没有孤儿时不该写 ack 事件"
-    finally:
-        fx.__exit__()
-    print("ack_orphan_noop_not_logged ok")
-
-
-def case_ack_orphan_uses_relative_path():
-    """★ O3 回归：ack 里的 orphan_files 存相对路径，不存绝对路径。"""
-    fx = _Fx()
-    try:
-        sid = fx.db.start_session("相对路径ack", "i", None)
-        _touch_orphan(fx, name="case888/step01/dump.xml")
-        r = _cli(fx, "finish", "--id", str(sid), "--status", "BLOCKED",
-                 "--summary", "s", "--ack-orphan")
-        assert r.returncode == 0, (r.stdout + r.stderr)[:300]
-        raw = fx.db._conn().execute(
-            "SELECT data_json FROM events WHERE session_id=? AND kind='ack'",
-            (sid,)).fetchone()[0]
-        import json as _json
-        files = _json.loads(raw)["orphan_files"]
-        assert files, raw
-        assert not any(str(f).startswith("/") or ":" in str(f) for f in files), \
-            f"应为相对路径，实际 {files}"
-    finally:
-        fx.__exit__()
-    print("ack_orphan_uses_relative_path ok")
-
-
-def case_same_second_start_not_blocked():
-    """★ O2 回归：上一会话的孤儿不应被算进紧接着 start 的新会话窗。"""
-    fx = _Fx()
-    try:
-        sid = fx.db.start_session("紧接前一会话", "i", None)
-        # started_at 精度是毫秒；写一个"started 之前 1 秒"的孤儿（模拟上一会话尾巴）
-        _touch_orphan(fx, name="case777/step09/dump.xml", age_seconds=1.0)
-        r = _cli(fx, "finish", "--id", str(sid), "--status", "BLOCKED",
-                 "--summary", "s")
-        assert r.returncode == 0, \
-            f"start 之前的孤儿不该拦: {(r.stdout + r.stderr)[:300]}"
-    finally:
-        fx.__exit__()
-    print("same_second_start_not_blocked ok")
 
 
 # ── --force 删除 ────────────────────────────────────────────────

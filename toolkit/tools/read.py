@@ -12,7 +12,7 @@ import argparse
 import os
 from pathlib import Path
 
-from common import (apply_stdin_args, connect, emit, evidence_paths, fail, guard_terminated,
+from common import (_handle_arg, apply_stdin_args, connect, emit, evidence_paths, fail, guard_terminated,
                     log_auto, rel)
 import time
 from datetime import datetime
@@ -37,6 +37,7 @@ def main() -> None:
     p.add_argument("--name", default=None, help="证据名，如 case172/step03")
     p.add_argument("--image", default=None, help="已有截图路径；缺省则现场截图")
     p.add_argument("--region", default=None, help="x1,y1,x2,y2（截图坐标系）")
+    _handle_arg(p)   # 定义在 common，与 add_common_args 同一份
     apply_stdin_args()   # 支持 --stdin-json（参数走 stdin，避开 Windows 引号问题）
     args = p.parse_args()
     execution("not_executed")
