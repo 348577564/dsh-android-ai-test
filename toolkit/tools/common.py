@@ -1152,24 +1152,36 @@ def evidence_paths(base_dir: str | None, name: str | None) -> tuple[Path, Path, 
     就等于删一个 uuid 目录。落在全局 `storage/evidence/<name>/` 的话，
     证据没有归属（多轮运行叠加、想删某次无从下手、只增不减）。
 
-    没有运行目录（工具被单独调用、没开会话）时退到
-    ## 无运行目录时：落 loose 区 `storage/evidence/<标签>/`
+    ## 无运行目录时：落 loose 区 `storage/evidence/<归属>/<名字>/`
 
-      标签由 `auto_name()` 给（有会话=`<sid>`，没会话=`nosession`），
-      所以目录名本身就写着"这次动作归谁"，不需要额外的孤儿标记。
+      `--name` 是调用方随手起的（`setup` / `final_state` / `case41_back_home`…），
+      光看它认不出归谁，所以 loose 区**一律再套一层归属目录**：有会话=`<sid>`，
+      没会话=`nosession`。目录名本身就写着"这次动作归谁"，不需要额外的孤儿标记。
       正常走不到这里：碰设备的工具都要先过 `guard_terminated`，
-      没有活跃会话就地拒绝。
+      没有活跃会话就地拒绝。历史上确实漏进来过 160 帧（2026-11-10~13，
+      含一个空标签压成的 `None/`），已随机制退役一并清掉。
     ## name 由调用方给
 
       传了就按传的；没传走 auto_name()，生成 `<会话标签>/stepNN`。
     """
+    auto = not name
     if not name:
-        name = auto_name()
+        name = auto_name()          # 已经是 `<归属>/stepNN`，别再套一层
     if base_dir:
         d = Path(base_dir)
     else:
         run = current_record_dir()
-        d = (run / "evidence") if run else DEFAULT_EVIDENCE_DIR
+        if run:
+            d = run / "evidence"
+        elif auto:
+            d = DEFAULT_EVIDENCE_DIR
+        else:
+            try:
+                from db import current_session
+                sid = current_session()
+            except Exception:  # noqa: BLE001
+                sid = None
+            d = DEFAULT_EVIDENCE_DIR / (str(sid) if sid else "nosession")
     d = d / name
     d.mkdir(parents=True, exist_ok=True)
     return d / "shot.png", d / "dump.xml", d / "meta.json"
