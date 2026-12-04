@@ -1169,6 +1169,28 @@ def main() -> None:
                 d.app_stop(pkg)
                 d.app_start(pkg)
                 restart_note = f"已冷启动复位 {pkg}（起点固定为 App 首页）"
+                # ★ 落位自动确认（2026-12-04 裁决：这是工具行为，不归知识卡管）。
+                #   start 自己看清"落到哪了"并把 activity 落 note 事件——
+                #   steps.yaml 的「起始页面」从这里锚定（export_steps 取首条带
+                #   activity 的事件），执行者不再需要为"确认在哪"补拍一帧。
+                #   未落位（隐私弹框/锁屏/启动慢）才由它明确指示"先 observe 一帧"。
+                try:
+                    import time as _t
+                    _t.sleep(1.2)
+                    cur = d.app_current() or {}
+                    fa = f"{cur.get('package') or '?'}/{cur.get('activity') or '?'}"
+                    db.log_event(sid, "note", "session", f"冷启动落位 {fa}",
+                                 {"activity": fa, "package": cur.get("package")})
+                    if cur.get("package") == pkg:
+                        restart_note = (f"已冷启动复位 {pkg}，落位确认 {fa}"
+                                        "——start 已代查，无需再拍帧确认在哪；"
+                                        "要当前页 rid 清单才 observe，且只拍一次")
+                    else:
+                        restart_note = (f"已冷启动复位 {pkg}，但**未落位**：前台是 {fa}"
+                                        "（隐私弹框/锁屏/启动慢都可能）——"
+                                        "先 observe 一帧处理，再开始用例")
+                except Exception:  # noqa: BLE001  探测失败不拖垮 start
+                    pass
             except Exception as e:  # noqa: BLE001
                 restart_note = f"冷启动复位失败：{e}（起点未固定，需自行确认当前界面）"
         elif args.no_restart:

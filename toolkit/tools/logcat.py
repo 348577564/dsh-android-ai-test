@@ -1,9 +1,10 @@
 """logcat：崩溃/ANR 取证 + 分级检测。
 
-分级规则（用户裁决 2026-12-02：崩溃/ANR 无论哪个包，结论一律 FAIL）：
+分级规则（2026-12-04 用户裁决修订；12-02 的「一律 FAIL」只保留被测/关联侧）：
   target   被测包崩溃/ANR            → 立即终止会话，用例判 FAIL（AI 记 FAIL + finish）
   related  关联包（会话声明的 + 权限框）崩溃/ANR → 同样立即终止，判 FAIL
-  other    其它进程崩溃              → 不打断执行（可继续验完剩余预期），但最终结论必须是 FAIL（finish 硬拒 PASS）
+  other    其它进程崩溃              → 不打断执行、**不改结论**（用例按预期判定）；
+                                     崩溃照常取证 + crash 事件 + finish 汇入 anomalies 标注
 
 每条崩溃自动抓"崩溃时刻前 20s"的 main+system+crash 日志落盘为证据。
 会话 start 时执行 logcat -G 5M 扩缓冲防冲 + 清 crash 缓冲区归因。

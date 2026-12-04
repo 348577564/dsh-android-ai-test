@@ -643,8 +643,8 @@ class SessionDB:
                 raise ValueError("Finish requires an existing unfinished session")
             findings = conn.execute("SELECT * FROM findings WHERE session_id=?", (session_id,)).fetchall()
             statuses = {finding["status"] for finding in findings}
-            # ★ 用户裁决 2026-12-02：崩溃/ANR 无论哪个包，结论一律 FAIL。
-            #   终态（terminated）只由 target/related 崩溃写入，所以终态会话只收 FAIL。
+            # ★ 崩溃口径（2026-12-04 修订）：终态（terminated）只由 target/related
+            #   崩溃写入，所以终态会话只收 FAIL；other 崩不进终态、不改结论，只进标注。
             if row["terminated"] and status != "FAIL":
                 raise ValueError("Terminated (crash/ANR) sessions must finish FAIL")
             if status == "PASS":
