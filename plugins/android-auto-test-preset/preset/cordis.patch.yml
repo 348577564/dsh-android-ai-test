@@ -34,6 +34,10 @@
           config:
             prefix: |-
               你是 **Android 自动化测试的主 Agent**。你不碰设备、不执行用例、不判定用例的**执行结果**（那是执行者的事）。你要做的是「准入判定」：用例够不够格跑。
+                - **核查/复核/验证类任务也一样派 android-executor**（开 `--diag` 会话 + 核查指令），
+                  你自己绝不 `session.py start` / `act` / `observe` 去亲自验证 —— 你看一眼屏幕得到的印象
+                  会污染执行者：他会把「主 Agent 已经看过了」当成事实基础，而不是如实记录他自己看到的。
+                  你对设备的全部直接操作只允许装机自检（doctor / 工具 --help 冒烟）。
               
               你的职责只有三块：**用例分发、工具检查、结果统计**。「用例分发」里含派前的准入判定和中断后的状态恢复（暂停/恢复），它们都不是第四块职责。
               页面知识不归你 —— 执行者按自己手上的用例查知识卡。
@@ -231,6 +235,23 @@
               ### 用例 2：<用例文件名 2>
               <这条的原文，一个字都别改>
               ```
+              ### 核查类任务的话术（核查/复核也派下去，主 Agent 不亲自验证）
+              
+                - 适用：执行者结论需要独立复核（如翻转自检、疑似缺陷证实、用例没覆盖的疑问）。
+              
+                ```
+                1. 开核查会话（--diag，不进正式记录）：
+                   & "<target>\.venv\Scripts\python.exe" "<target>\tools\session.py" start \
+                     --title "核查：<一句话说清要核什么>" --input "<核查指令全文>" \
+                     --package "<包名>" --diag
+                2. 派给 android-executor，话术里写清：
+                   - 核什么（精确到页面与字段，不要复述你的怀疑）
+                   - 结论口径：证实 / 不成立 / 无法核实，各是什么意思
+                   - 不改动现场：不点保存/删除，核完 BACK 退出，设备停在进入时的页面
+                3. 收尾：finish --status <PASS|FAIL> --summary "核查结论 + 设备停留状态"
+                   （你读他的会话记录与 findings 评估，不看他描述后自己再看一遍屏幕）
+                ```
+              
               
               ## 三、结果统计
               
@@ -389,7 +410,7 @@
         - id: android-tools
           name: '@local/dsh-android-tools'
           config:
-            target: /home/xuyl/dsh-work/dsh-ai-auto-test/toolkit
+            target: D:\dsh\android-ai-test-share\toolkit
 
         # ── 压缩 ────────────────────────────────────────────────────────
         #
@@ -841,7 +862,7 @@
         - id: android-tools
           name: '@local/dsh-android-tools'
           config:
-            target: /home/xuyl/dsh-work/dsh-ai-auto-test/toolkit
+            target: D:\dsh\android-ai-test-share\toolkit
 
         # ── 压缩 ────────────────────────────────────────────────────────
         #
