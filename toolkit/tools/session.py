@@ -1452,20 +1452,23 @@ def main() -> None:
             #   连接要释放（finish 后还有 observe 等调用，别多占 adb）。
             try:
                 import common as _common_mod
-                _d = _common_mod.try_connect()
-                try:
-                    _txt = (_d.shell(f"dumpsys package {_session_row['package']}").output or "")
-                    import re as _re
-                    _m = _re.search(r"versionName=([^\s]+)", _txt)
-                    if _m:
-                        db.set_app_version(sid, _m.group(1))
-                        _session_row["app_version"] = _m.group(1)
-                finally:
+                _d = _common_mod.try_connect(None)
+                if _d is None:
+                    _ver_err = "try_connect(None) 连不上设备"
+                else:
                     try:
-                        if hasattr(_d, "disconnect"):
-                            _d.disconnect()
-                    except Exception:
-                        pass
+                        _txt = (_d.shell(f"dumpsys package {_session_row['package']}").output or "")
+                        import re as _re
+                        _m = _re.search(r"versionName=([^\s]+)", _txt)
+                        if _m:
+                            db.set_app_version(sid, _m.group(1))
+                            _session_row["app_version"] = _m.group(1)
+                    finally:
+                        try:
+                            if hasattr(_d, "disconnect"):
+                                _d.disconnect()
+                        except Exception:
+                            pass
             except Exception as _e:  # noqa: BLE001
                 _ver_err = str(_e)  # 设备不在/超时/包不存在 —— 原因进 self_check
         # ★ N-11：旧会话的 run_id 是 hex12，单库化后指向的目录**早就不存在**。
