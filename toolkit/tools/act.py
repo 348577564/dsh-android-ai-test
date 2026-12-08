@@ -328,18 +328,22 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
         if args.action in ("tap", "longclick"):
             repeat = getattr(args, "repeat", 1) or 1
             gap = getattr(args, "gap", 120) or 0
-            fn = d.long_click if args.action == "longclick" else d.click
             for i in range(repeat):
                 if i:
                     time.sleep(gap / 1000)
-                timed_call("action", fn, args.x, args.y)
+                if args.action == "longclick":
+                    # d.long_click 的默认长按时间是 500ms，等于安卓View触发长按的默认阈值，因此这里不做调整
+                    timed_call("action", d.long_click, args.x, args.y)
+                else:
+                    # d.click(x,y) 按下后默认的停留时间是 100ms，但是有些自定义View不支持，例如 zui 系统设置中的日期滚轮选择器就不响应大于 94ms 的点击（可能与长按检测、防误触逻辑有关）。所以改成按下后停留 30 ms。
+                    timed_call("action", d.jsonrpc.click, args.x, args.y, 30)
             action = {"type": args.action, "x": args.x, "y": args.y}
             if repeat > 1:
                 action["repeat"] = repeat
                 action["gap_ms"] = gap
         elif args.action == "input":
             if not args.no_click:
-                timed_call("action", d.click, args.x, args.y)
+                timed_call("action", d.jsonrpc.click, args.x, args.y, 30)
                 timed_call("input_focus_wait", time.sleep, 0.3)
             timed_call("action", d.send_keys, args.text, clear=not args.append)
             action = {"type": "input", "x": args.x, "y": args.y, "text": args.text,

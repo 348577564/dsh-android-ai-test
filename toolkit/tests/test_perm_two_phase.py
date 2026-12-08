@@ -1,6 +1,7 @@
 import io
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
@@ -60,13 +61,14 @@ def dialog_xml(prompt="日历正在尝试打开摄像头", deny="拒绝", with_p
 
 
 class FakeDevice:
-    """只记 click 的假设备。"""
+    """只记录坐标和设备端点击时长的假设备。"""
 
     def __init__(self):
         self.clicks = []
+        self.jsonrpc = SimpleNamespace(click=self._click)
 
-    def click(self, x, y):
-        self.clicks.append((x, y))
+    def _click(self, x, y, duration_ms):
+        self.clicks.append((x, y, duration_ms))
 
 
 def run(frames, action=None, denied=None, recorded=None):
@@ -158,6 +160,8 @@ def _():
     result, dev = run([dialog_xml(), None], recorded=rec)
     expect(result["detected"], "应检测到权限框")
     expect(result["handled"], "应点掉一个按钮")
+    expect(dev.clicks == [(*result["clicks"][0]["center"], 30)],
+           f"权限按钮应使用 30 ms 坐标点击，实际 {dev.clicks}")
     expect(result["clicks"][0]["text"] == "拒绝",
            f"第一次应点普通拒绝，实际 {result['clicks']}")
     expect(result.get("phase_first_deny") is True, "应标记 phase_first_deny")

@@ -476,7 +476,7 @@ def handle(d, action: str | None = None, shot=None, on_dialog=None,
                                      "clicked": True, "text": btn["text"]})
         before = sig
         try:
-            d.click(*btn["center"])
+            d.jsonrpc.click(*btn["center"], 30)
             result["clicks"].append({"text": btn["text"], "rid": btn["rid"],
                                      "center": btn["center"]})
             result["handled"] = True
