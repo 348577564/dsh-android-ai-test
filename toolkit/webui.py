@@ -871,8 +871,8 @@ class Handler(BaseHTTPRequestHandler):
         prev = None
         for f in frames:
             # ⚠️ 只有 act 帧需要"点击前"回溯。权限帧（kind=perm）的截图本身
-            #    **就是点击前**的状态（`_snap_perm_dialog` 在 `d.click()` 之前
-            #    复制的在途截图，实测 dump 里 permissioncontroller 还在），
+            #    **就是点击前**的状态（`_snap_perm_dialog` 复制的是点击前已采集
+            #    的在途截图，实测 dump 里 permissioncontroller 还在），
             #    给它套 pre 会退到上一张无关画面，圆点反而错位。
             if f["kind"] == "act" and f["x"] is not None and prev is not None and prev["ok"] and prev["size"]:
                 f["pre_evidence"] = prev["evidence"]
