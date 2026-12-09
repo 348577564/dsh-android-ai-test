@@ -38,7 +38,7 @@ from common import apply_stdin_args, ensure_utf8_stdio  # noqa: E402
 from runtime import (  # noqa: E402
     ASSETS_DIR, KNOWLEDGE_DIR, RECORD_DIR, ROOT, STORAGE_DIR, TMP_DIR,
     detect_shell, resolve_shell_exe, storage_fix_hint, storage_root_source,
-    writability_report,
+    tmp_dir_for, writability_report,
 )
 import harness  # noqa: E402  纯标准库，import 不会引入第三方依赖
 
@@ -194,7 +194,11 @@ def _device() -> dict:
     / adb 起不来，一律返回 serial=None + advice，不抛异常，也不拖慢：
     查询前先探 5037（100ms），server 没跑就直接返回，不在这里起 daemon。
     """
-    out = {"serial": None, "ime": None, "ime_ok": False, "advice": None}
+    # 2026-12-09 多设备：无论几台都报 candidates（在线 serial 列表）+ 逐台
+    # ime 状态；单设备时保持旧字段 serial/ime/ime_ok 不变，主 Agent 开工即可
+    # 看到「有几台、分别什么状态」，不用再猜该不该传 --serial。
+    out = {"serial": None, "ime": None, "ime_ok": False,
+           "candidates": [], "per_device": [], "advice": None}
     try:
         import adbutils
         from common import _adb_server_alive
@@ -202,22 +206,38 @@ def _device() -> dict:
             out["advice"] = "adb server 没起：在 bash 里跑一次 `adb devices`"
             return out
         devices = [d.serial for d in adbutils.adb.list() if d.state == "device"]
+        out["candidates"] = devices
         if not devices:
             out["advice"] = "设备没连：`adb devices` 确认是 device 态"
             return out
+
+        def _ime_of(sn: str) -> str | None:
+            try:
+                return adbutils.adb.device(sn).shell(
+                    "settings get secure default_input_method").strip() or None
+            except Exception:  # noqa: BLE001
+                return None
+
+        for sn in devices:
+            _ime = _ime_of(sn)
+            out["per_device"].append(
+                {"serial": sn, "ime": _ime, "ime_ok": _ime == IME_OK})
+
         if len(devices) > 1:
             out["advice"] = ("多台设备在线（" + "、".join(devices) +
-                             "）：开工时显式指定 serial")
+                             "）：为每次 start 指定 --device，设备工具传 --serial；"
+                             "未指定且会话未绑定设备时连接会被拒绝，不会挑错设备。")
+            for d in out["per_device"]:
+                if not d["ime_ok"]:
+                    out["advice"] += (f" [{d['serial']} 输入法={d['ime'] or '(空)'}，"
+                                      f"adb -s {d['serial']} shell ime set {IME_OK}]")
             return out
         serial = devices[0]
         out["serial"] = serial
-        ime = adbutils.adb.device(serial).shell(
-            "settings get secure default_input_method").strip()
-        out["ime"] = ime or None
-        if ime == IME_OK:
-            out["ime_ok"] = True
-        else:
-            out["advice"] = (f"当前输入法是 {ime or '(空)'}，写字会失败。"
+        out["ime"] = out["per_device"][0]["ime"]
+        out["ime_ok"] = out["per_device"][0]["ime_ok"]
+        if not out["ime_ok"]:
+            out["advice"] = (f"当前输入法是 {out['ime'] or '(空)'}，写字会失败。"
                              f"切回：adb -s {serial} shell ime enable {IME_OK}"
                              f" ; adb -s {serial} shell ime set {IME_OK}")
         return out
@@ -236,6 +256,18 @@ def main() -> None:
     _root_ok, _root_note = _roots_agree()
     _ws, _inside = _workspace()
     _shell = resolve_shell_exe()
+    # 多设备：当前会话绑定的设备（用于 tmp 分目录）。优先当前会话的 device，
+    # 否则单设备时取唯一在线 serial；多设备未绑定则 None（tmp 退回全局）。
+    _bound_dev = None
+    try:
+        import db as _db
+        _sid = _db.current_session()
+        if _sid:
+            _bound_dev = _db.get_db().get_session_device(_sid)
+    except Exception:  # noqa: BLE001
+        pass
+    if not _bound_dev:
+        _bound_dev = _device().get("serial")
     if "--json" in sys.argv:
         payload = dict(env)
         payload.update({
@@ -251,6 +283,11 @@ def main() -> None:
             "storage_dir": str(STORAGE_DIR),
             "record_dir": str(RECORD_DIR),
             "tmp_output": str(TMP_DIR),
+            # ★ 多设备：当前会话绑定设备时的专属 tmp 目录（没有则等于 tmp_output）。
+            #   执行者写临时文件用它，避免两台机器的同名文件互撞（S7a）。
+            "tmp_output_for_device": str(tmp_dir_for(_bound_dev)),
+            # 当前会话绑定的设备 serial（多设备派发/队列用；未绑定为 null）。
+            "session_device": _bound_dev,
             "knowledge_dir": str(KNOWLEDGE_DIR),
             "deps_ok": _deps_ok(),
             # ★ 可写性实测：权限位好看 ≠ 写得进去（沙箱就是这么拦的）

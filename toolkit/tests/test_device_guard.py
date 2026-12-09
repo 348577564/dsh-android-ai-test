@@ -94,6 +94,56 @@ print("CHILD-LOCK-ACQUIRED")
 
 
 # ── 层1：设备锁 ──────────────────────────────────────────────────
+_S_HOLDER_SN = f'''
+import sys, time
+sys.path.insert(0, r"{TOOLS}")
+import guard
+guard.acquire_device_lock("holder-sn", timeout=0.5, serial="SNA")
+print("HELD", flush=True)
+time.sleep(4)
+'''
+_S_CONTENDER_SN = f'''
+import sys
+sys.path.insert(0, r"{TOOLS}")
+import guard
+guard.acquire_device_lock("contender-sn", timeout=0.5, serial="SNA")
+print("ACQUIRED-SNA")
+'''
+_S_CONTENDER_SNB = f'''
+import sys
+sys.path.insert(0, r"{TOOLS}")
+import guard
+guard.acquire_device_lock("contender-snb", timeout=0.5, serial="SNB")
+print("ACQUIRED-SNB")
+'''
+
+
+def case_lock_per_serial():
+    """同 serial 重复拒绝，不同 serial 并行放行；拒绝流水各机一份。"""
+    with tempfile.TemporaryDirectory(dir=_tmp_parent()) as td:
+        tmp = Path(td)
+        holder = subprocess.Popen([sys.executable, "-c", _S_HOLDER_SN],
+                                  env=_env(tmp), stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True,
+                                  encoding="utf-8")
+        try:
+            assert holder.stdout.readline().strip() == "HELD"
+            ra = _py(_S_CONTENDER_SN, tmp, timeout=20)
+            rb = _py(_S_CONTENDER_SNB, tmp, timeout=20)
+            assert "ACQUIRED-SNA" not in ra.stdout, f"同设备重复竟拿到锁: {ra.stdout!r}"
+            assert "正被另一个进程操作" in (ra.stderr or ""), ra.stderr
+            assert "ACQUIRED-SNB" in rb.stdout, \
+                f"不同设备应并行放行: out={rb.stdout!r} err={rb.stderr!r}"
+            log = tmp / "locks" / "device.SNA.rejections.log"
+            assert log.is_file() and "contender-sn" in log.read_text(encoding="utf-8")
+            log_b = tmp / "locks" / "device.SNB.rejections.log"
+            assert not log_b.is_file(), f"SNB 无拒绝，不该有流水: {log_b}"
+        finally:
+            holder.kill()
+            holder.wait(timeout=10)
+    print("lock_per_serial ok")
+
+
 def case_inherited_fd_cannot_reenter():
     """★ R1 机制回归：继承来的锁 fd 再 flock 会**成功**（重入）。
 
@@ -136,7 +186,7 @@ def case_inherited_fd_cannot_reenter():
             blob = (r.stdout or "") + (r.stderr or "")
             assert "ACQUIRED" not in r.stdout, \
                 f"子进程拿到了锁（fd 被继承）: {blob[:300]!r}"
-            assert "设备正被另一个进程操作" in blob, \
+            assert "正被另一个进程操作" in blob, \
                 f"应以并发原因被拒: {blob[:300]!r}"
         finally:
             holder.kill()
@@ -160,7 +210,7 @@ def case_lock_contention():
             r = _py(_S_CONTENDER, tmp, timeout=20)
             dt = time.monotonic() - t0
             assert r.returncode != 0, "锁被占时第二个进程不应拿到锁"
-            assert "设备正被另一个进程操作" in r.stderr, \
+            assert "正被另一个进程操作" in r.stderr, \
                 f"应报并发原因，实际 stderr={r.stderr!r}"
             assert "holder-test" in r.stderr, "应报出持锁方是谁"
             assert dt < 3, f"timeout=0.5 应快速失败，实际 {dt:.1f}s"

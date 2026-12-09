@@ -168,9 +168,49 @@ def _adb(*args: str, timeout: float = 20.0) -> tuple[int, str]:
     return proc.returncode, ((proc.stdout or "") + (proc.stderr or "")).strip()
 
 
+def online_serials() -> list[str]:
+    """当前在线设备 serial 列表（device 态）。失败返回空列表，不抛。"""
+    import adbutils
+    try:
+        return [d.serial for d in adbutils.adb.list() if d.state == "device"]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def resolve_serial(serial: str | None) -> str:
+    """确定本次要操作的设备（2026-12-09 多设备 S5）。
+
+    · 显式 serial → 原样返回（不校验在线，交 adbutils 报连接错）。
+    · 未指定且在线恰好 1 台 → 自动填那台（单设备路径不变）。
+    · 未指定且在线 != 1 台 → **响亮拒绝并列出候选**，绝不裸连让 u2 自己挑
+      （那可能操作错设备）。
+    """
+    if serial:
+        return serial
+    devs = online_serials()
+    if len(devs) == 1:
+        return devs[0]
+    # 多设备：优先用当前会话绑定的设备（--handle 注入 env / 会话指针）。
+    # 这是"会话绑定设备"的兑现 —— 执行者不必每条命令都重写 --serial。
+    try:
+        from db import current_session, get_db
+        sid = current_session()
+        if sid:
+            dev = get_db().get_session_device(sid)
+            if dev and dev in devs:
+                return dev
+    except Exception:  # noqa: BLE001
+        pass
+    raise RuntimeError(
+        f"必须显式指定 serial：当前在线设备 {devs or '（0 台）'}，且当前会话未绑定设备。"
+        "多设备下裸连会让 u2 自己挑设备，可能操作错屏。"
+        "给设备工具传 --serial <SN>，或让会话绑定设备（start --device）后走会话默认 serial。")
+
+
 def _u2_connect(serial: str | None):
     import uiautomator2 as _u2
-    return _u2.connect(serial) if serial else _u2.connect()
+    serial = resolve_serial(serial)
+    return _u2.connect(serial)
 
 
 def _dir_writable(path: str | None) -> bool:
@@ -277,8 +317,13 @@ def connect(serial: str | None):
     """
     # ★ 设备互斥锁（2026-12-03，#367 并发事故）：一台设备同一时刻只允许一个
     #   进程操作。锁被占 = 另一个执行者正在设备上 → 响亮拒绝，绝不排队摸黑跟着点。
+    #   多设备：先定 serial，再按它分锁（2026-12-09）。
     try:
-        guard.acquire_device_lock("connect")
+        serial = resolve_serial(serial)
+    except RuntimeError as error:
+        fail(str(error), rejected=True)
+    try:
+        guard.acquire_device_lock("connect", serial=serial)
     except guard.DeviceBusyError as error:
         fail(str(error), rejected=True)
 
@@ -312,13 +357,19 @@ def try_connect(serial: str | None):
     ⚠️ 唯一不静默的情形是**设备锁被占** —— 那是并发事故信号（#367），
     必须响亮拒绝而不是降级成 None 让调用方以为「设备不在」。
     """
+    # try_connect 是 best-effort（start/finish 的可有可无设备操作）：
+    # 连不上就返回 None，不因为"多设备未指定 serial"把整个 start/finish 搞挂。
+    # 唯一响亮的仍是设备锁被占（并发事故信号）—— 那不能降级成 None。
     try:
-        guard.acquire_device_lock("try_connect")
+        serial = resolve_serial(serial)
+    except RuntimeError:
+        return None
+    try:
+        guard.acquire_device_lock("try_connect", serial=serial)
     except guard.DeviceBusyError as error:
         fail(str(error), rejected=True)
     try:
-        import uiautomator2 as _u2
-        return _u2.connect(serial) if serial else _u2.connect()
+        return _u2_connect(serial)
     except Exception:  # noqa: BLE001
         return None
 

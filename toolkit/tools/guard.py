@@ -25,16 +25,20 @@
       （act/observe/system/gesture/state/read/logcat 七个工具已在调它），
       本函数给不走 guard_terminated 的旁路（perm 写操作）用。
 
+## 多设备（2026-12-09）
+
+  锁按 serial 分文件：`locks/device.{SN}.lock` + 同名 `.info`。
+  同设备重复仍拒绝、跨设备并行放行。**serial=None 是过渡兼容**：
+  走旧 `device.lock`，只保证单设备语义；新代码一律传 serial。
+  holder sidecar 与锁文件同名加 `.info`（锁文件本身永不写入，Windows
+  msvcrt 的字节范围锁与写同一文件会互相干扰）；争锁失败时读它报错，
+  进程崩溃留下的过期 info 以「锁现在能不能拿到」为准（probe_lock）。
+
 ## 刻意不做的（减法）
 
-  · 不按 serial 分锁 —— 这套工具层一次只管一台设备（android_env 单 serial）。
   · 不做 lease / fencing token —— 身份自报问题用「唯一 running 会话」已够，
-    伪造者要恰好猜中 sid 且赶上指针窗口，收益配不上复杂度；多设备再补。
+    伪造者要恰好猜中 sid 且赶上指针窗口，收益配不上复杂度。
   · 不做常驻崩溃监视（层4）—— 另案。
-
-holder 信息写 sidecar `device.lock.info`（锁文件本身永不写入，Windows
-msvcrt 的字节范围锁与写同一文件会互相干扰）；争锁失败时读它报错，
-进程崩溃留下的过期 info 以「锁现在能不能拿到」为准（probe_lock）。
 """
 from __future__ import annotations
 
@@ -46,15 +50,26 @@ from pathlib import Path
 
 from runtime import STORAGE_DIR
 
-LOCK_PATH = STORAGE_DIR / "device.lock"
-INFO_PATH = STORAGE_DIR / "device.lock.info"
-REJECT_LOG = STORAGE_DIR / "guard_rejections.log"
+LOCKS_DIR = STORAGE_DIR / "locks"
+LEGACY_LOCK_PATH = STORAGE_DIR / "device.lock"
+LEGACY_REJECT_LOG = STORAGE_DIR / "guard_rejections.log"
 
-# 进程内只拿一次锁（模块级缓存 fd）。工具调用都是一次一进程，
-# 「持有到进程退出」正是想要的语义：整个 act 期间（点按+settle+截图+dump）
-# 都排他，进程退出 OS 自动释放。
-_LOCK_FD: int | None = None
-_LOCK_PID: int | None = None
+
+def _paths(serial: str | None) -> tuple[Path, Path, Path]:
+    """一机一套锁/info/拒绝流水。serial=None 走旧路径（单设备过渡兼容）。"""
+    if not serial:
+        return (LEGACY_LOCK_PATH,
+                LEGACY_LOCK_PATH.with_suffix(".lock.info"),
+                LEGACY_REJECT_LOG)
+    base = LOCKS_DIR / f"device.{serial}.lock"
+    return base, base.with_suffix(".lock.info"), LOCKS_DIR / f"device.{serial}.rejections.log"
+
+
+# 进程内每台设备只拿一次锁（模块级缓存 fd，按 serial 分）。工具调用都是
+# 一次一进程，「持有到进程退出」正是想要的语义：整个 act 期间（点按+settle
+# +截图+dump）都排他，进程退出 OS 自动释放。
+_LOCK_FDS: dict[str | None, int] = {}
+_LOCK_PIDS: dict[str | None, int] = {}
 # Windows 没有 O_CLOEXEC（fd 默认不可继承）；POSIX 上必须显式给
 _CLOEXEC = getattr(os, 'O_CLOEXEC', 0)
 
@@ -103,25 +118,32 @@ except ImportError:  # Windows
             pass
 
 
-def read_holder() -> dict | None:
+def read_holder(serial: str | None = None) -> dict | None:
     """尽力读 holder sidecar（争锁方报错用 / doctor 展示用）。可能是过期残留。"""
+    _, info, _ = _paths(serial)
     try:
-        return json.loads(INFO_PATH.read_text(encoding="utf-8"))
+        return json.loads(info.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
 
-def _write_holder(tool: str) -> None:
+def _write_holder(tool: str, serial: str | None) -> None:
     sid = None
     try:
         from db import current_session
-        sid = current_session()
+        sid = current_session(serial)
     except Exception:  # noqa: BLE001
-        pass
+        try:
+            from db import current_session
+            sid = current_session()
+        except Exception:  # noqa: BLE001
+            pass
+    _, info, _ = _paths(serial)
     try:
-        INFO_PATH.parent.mkdir(parents=True, exist_ok=True)
-        INFO_PATH.write_text(json.dumps({
+        info.parent.mkdir(parents=True, exist_ok=True)
+        info.write_text(json.dumps({
             "pid": os.getpid(), "tool": tool, "session": sid,
+            "serial": serial,
             "ts": datetime.now().isoformat(timespec="seconds"),
             "argv": " ".join(str(a) for a in _argv_head()),
         }, ensure_ascii=False), encoding="utf-8")
@@ -135,23 +157,26 @@ def _argv_head() -> list:
     return tail
 
 
-def log_rejection(tool: str, reason: str) -> None:
+def log_rejection(tool: str, reason: str, serial: str | None = None) -> None:
     """拒绝留痕（doctor 读它回答『刚才谁被拦了』）。失败不外抛。"""
     try:
-        REJECT_LOG.parent.mkdir(parents=True, exist_ok=True)
-        with open(REJECT_LOG, "a", encoding="utf-8") as f:
-            f.write("%s\t%s\t%d\t%s\n" % (
-                datetime.now().isoformat(timespec="seconds"), tool,
-                os.getpid(), reason))
+        _, _, reject = _paths(serial)
+        reject.parent.mkdir(parents=True, exist_ok=True)
+        with open(reject, "a", encoding="utf-8") as f:
+            # 多设备（S7b）：每行带 serial= 前缀，日志混看也能归因到设备。
+            f.write("%s\tserial=%s\t%s\t%d\t%s\n" % (
+                datetime.now().isoformat(timespec="seconds"),
+                serial or "-", tool, os.getpid(), reason))
     except OSError:
         pass
 
 
-def recent_rejections(minutes: float = 30.0) -> list[str]:
+def recent_rejections(minutes: float = 30.0, serial: str | None = None) -> list[str]:
     """最近 N 分钟的拒绝行（原样返回，doctor 展示尾部几条）。"""
     out: list[str] = []
     try:
-        lines = REJECT_LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+        _, _, reject = _paths(serial)
+        lines = reject.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return out
     cutoff = time.time() - minutes * 60
@@ -165,54 +190,59 @@ def recent_rejections(minutes: float = 30.0) -> list[str]:
     return out
 
 
-def acquire_device_lock(tool: str, timeout: float = 8.0) -> None:
+def acquire_device_lock(tool: str, timeout: float = 8.0,
+                        serial: str | None = None) -> None:
     """拿设备互斥锁，持有到进程退出。拿不到 → DeviceBusyError（响亮拒绝）。
 
     timeout 不是「排队时长」而是抖动容忍：正常串行使用时永远无争用；
     真出现争用几乎必然是并发 bug，等 8 秒再拒绝是给「上一进程的录屏/日志
     收尾」留的余量，不是让两个执行者轮流点屏。
+    serial 分锁：同设备重复仍拒绝，跨设备并行放行。
     """
-    global _LOCK_FD, _LOCK_PID
-    if _LOCK_FD is not None and _LOCK_PID == os.getpid():
-        return  # 同进程重入（act 内部再 connect/try_connect 的路径）
-    if _LOCK_FD is not None:
+    lock_path, _, _ = _paths(serial)
+    locked = _LOCK_FDS.get(serial)
+    if locked is not None and _LOCK_PIDS.get(serial) == os.getpid():
+        return  # 同进程同设备重入（act 内部再 connect/try_connect 的路径）
+    if locked is not None:
         # fd 是 fork 前继承来的：对这个打开文件描述再加锁等于重入，骗过检查。
         # 直接在子进程开一条独立 fd（锁的是路径，fd 本身没用）。
         try:
-            os.close(_LOCK_FD)
+            os.close(locked)
         except OSError:
             pass
-        _LOCK_FD = None
+        _LOCK_FDS.pop(serial, None)
+        _LOCK_PIDS.pop(serial, None)
     deadline = time.monotonic() + timeout
     while True:
         try:
-            LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
             # ★ O_CLOEXEC 是防线的一部分，不是优化（2026-12-03 review 实证）：
             #   flock 挂在打开文件描述上，exec 出去的子进程若继承了这个 fd，
             #   它再 flock 等于重入（实测：独立 open 报 Errno 11，继承 fd 直接成功）
             #   → Windows 下 session start 起的 detached 录屏 worker 会把锁一直
             #   攥在手里，整条用例所有 connect() 被误拒。这里在源头掐掉。
-            fd = os.open(str(LOCK_PATH), os.O_RDWR | os.O_CREAT | _CLOEXEC)
+            fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | _CLOEXEC)
         except OSError as error:
-            raise DeviceBusyError(f"设备锁打不开（{LOCK_PATH}）：{error}")
+            raise DeviceBusyError(f"设备锁打不开（{lock_path}）：{error}")
         if _try_lock(fd):
-            _LOCK_FD = fd
-            _LOCK_PID = os.getpid()
-            _write_holder(tool)
+            _LOCK_FDS[serial] = fd
+            _LOCK_PIDS[serial] = os.getpid()
+            _write_holder(tool, serial)
             return
         os.close(fd)
         if time.monotonic() >= deadline:
             break
         time.sleep(0.2)
-    holder = read_holder()
+    holder = read_holder(serial)
     who = "未知进程"
     if holder:
         who = "pid=%s tool=%s session=%s 起于 %s" % (
             holder.get("pid"), holder.get("tool"),
             holder.get("session"), holder.get("ts"))
-    log_rejection(tool, f"device lock busy; holder={who}")
+    log_rejection(tool, f"device lock busy; holder={who}", serial)
     raise DeviceBusyError(
-        f"设备正被另一个进程操作（{who}），拒绝并发执行 {tool}。\n"
+        f"设备 {serial or '（默认）'} 正被另一个进程操作（{who}），"
+        f"拒绝并发执行 {tool}。\n"
         "  一次只允许一个执行者在设备上干活 —— 两个执行者交错点屏会互相污染"
         "（#367 事故）。\n"
         "  你该做的：停下，不要重试，把这条拒绝原样报给主 Agent；\n"
@@ -220,31 +250,37 @@ def acquire_device_lock(tool: str, timeout: float = 8.0) -> None:
         "等它的完成通知再派下一个。")
 
 
-def probe_lock() -> dict:
+def probe_lock(serial: str | None = None) -> dict:
     """doctor 用：现在锁是空闲还是被持有（拿到就立刻放，不影响现场）。"""
+    lock_path, _, _ = _paths(serial)
     try:
-        LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(LOCK_PATH), os.O_RDWR | os.O_CREAT)
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT)
     except OSError as error:
         return {"state": "error", "error": str(error)}
     if _try_lock(fd):
         _unlock(fd)
         os.close(fd)
-        return {"state": "idle", "stale_holder": read_holder()}
+        return {"state": "idle", "stale_holder": read_holder(serial)}
     os.close(fd)
-    return {"state": "held", "holder": read_holder()}
+    return {"state": "held", "holder": read_holder(serial)}
 
 
-def require_active_session(tool: str, db=None) -> int:
+def require_active_session(tool: str, db=None,
+                           serial: str | None = None) -> int:
     """fail-closed：没有「指针指向的 running 会话」就拒绝操作设备。
 
-    返回 sid。db 可注入（测试用）；默认走 get_db()。
+    返回 sid。db 可注入（测试用）；默认走 get_db()。serial 指定时读该设备的
+    独立指针；不指定走默认（多设备下 db 会报错不猜）。
     与 guard_terminated 的分工：那边管「会话已终止/已收尾不许再写」，
     这边管「压根没会话不许上手」；guard_terminated 已内联同款判据，
     本函数给不经过它的旁路（perm_tool 的 grant/revoke）复用。
     """
     from db import current_session, get_db
-    sid = current_session()
+    try:
+        sid = current_session(serial)
+    except Exception:  # noqa: BLE001  老 db 没 serial 参数
+        sid = current_session()
     if not sid:
         log_rejection(tool, "no active session")
         raise SessionRequiredError(

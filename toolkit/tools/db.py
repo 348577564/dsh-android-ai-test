@@ -216,12 +216,27 @@ def _resolve_db_path() -> Path:
     return DB_FILE
 
 
-def _current_file() -> Path:
-    """'当前会话号' 记在哪。
+def _current_file(serial: str | None = None) -> Path:
+    """'当前会话号' 记在哪（2026-12-09 多设备：一机一指针）。
 
-    单库后不再跟着 record 目录走 —— 固定放 storage/ 下。
-    多个运行同时跑是不允许的（设备只有一台），所以一个全局指针够用。
+    · 传 serial → `storage/current_session.{serial}`。
+    · 不传 serial → 若存在 per-device 指针：仅当恰好一份时返回它；
+      多份则**抛错要求显式指定 serial**（宁失败不猜，与 guard 同哲学）。
+      一份都没有 → 回退旧 `storage/current_session`（单设备过渡兼容）。
+
+    真正并行时最可靠的是 `ANDROID_TEST_SESSION_ID`（--handle 注入子进程环境），
+    它在 `current_session()` 里先短路，根本不读指针文件。
     """
+    if serial:
+        return STORAGE_DIR / f"current_session.{serial}"
+    per_dev = sorted(STORAGE_DIR.glob("current_session.*"))
+    if len(per_dev) > 1:
+        names = ", ".join(p.name for p in per_dev)
+        raise RuntimeError(
+            f"多设备下有多份会话指针（{names}），未指定 serial 时拒绝猜测。"
+            "派发时必须带 --serial <SN> 或 --handle <sid>（后者经环境变量短路）。")
+    if len(per_dev) == 1:
+        return per_dev[0]
     return STORAGE_DIR / "current_session"
 
 
@@ -325,6 +340,16 @@ class SessionDB:
         #
         #   所以：None 默认值 + 调用时解析，环境变量才能生效。
         self.path = str(path if path is not None else _resolve_db_path())
+        # ★ P9/S7c（2026-12-09）：拒绝裸相对文件名（如 "test.db"）——
+        #   sqlite3.connect("test.db") 会在 cwd 静默建 0 字节空库，读的人以为
+        #   "从没跑过用例"（统计全 0）却不报错。库路径必须是绝对路径；
+        #   测试传的临时绝对路径不受影响。
+        _p = Path(self.path)
+        if not _p.is_absolute():
+            raise ValueError(
+                f"数据库路径必须是绝对路径，拒绝 {self.path!r}："
+                "裸相对路径会让 sqlite 在 cwd 静默建空库，"
+                "让人误以为『从没跑过用例』。请传 storage/test.db 的绝对路径。")
         self._local = threading.local()
 
     def _conn(self) -> sqlite3.Connection:
@@ -1654,6 +1679,15 @@ class SessionDB:
             out.append(finding)
         return out
 
+    def get_session_device(self, session_id: int) -> str | None:
+        """只取会话绑定的 device（多设备 serial 解析的高频路径，别用 get_session 拖事件）。"""
+        try:
+            row = self._conn().execute(
+                "SELECT device FROM sessions WHERE id=?", (session_id,)).fetchone()
+        except sqlite3.Error:
+            return None
+        return row["device"] if row else None
+
     def get_session(self, session_id: int) -> dict | None:
         row = self._conn().execute(
             "SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
@@ -1819,28 +1853,29 @@ def get_db() -> SessionDB:
 
 
 # ── 当前会话（工具层自动挂接）────────────────────────────────────
-def set_current(session_id: int) -> None:
+def set_current(session_id: int, serial: str | None = None) -> None:
     # 用 _current_file() 而不是模块级 CURRENT_FILE —— 它要跟着 record 目录走
-    cf = _current_file()
+    cf = _current_file(serial)
     cf.parent.mkdir(parents=True, exist_ok=True)
     cf.write_text(str(session_id), encoding="utf-8")
 
 
-def clear_current(expected_id: int | None = None) -> None:
+def clear_current(expected_id: int | None = None,
+                  serial: str | None = None) -> None:
     if expected_id is not None:
         try:
-            if int(_current_file().read_text(encoding="utf-8").strip()) != expected_id:
+            if int(_current_file(serial).read_text(encoding="utf-8").strip()) != expected_id:
                 return
         except FileNotFoundError:
             return
-    _current_file().unlink(missing_ok=True)
+    _current_file(serial).unlink(missing_ok=True)
 
 
-def current_session() -> int | None:
+def current_session(serial: str | None = None) -> int | None:
     explicit = os.environ.get("ANDROID_TEST_SESSION_ID")
     if explicit is not None:
         return int(explicit)
     try:
-        return int(_current_file().read_text(encoding="utf-8").strip())
+        return int(_current_file(serial).read_text(encoding="utf-8").strip())
     except FileNotFoundError:
         return None

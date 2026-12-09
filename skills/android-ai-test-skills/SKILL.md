@@ -207,8 +207,8 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 按旧坐标习惯去点，检查点没命中，AI 反复问图十几次确认「点到哪了」，耗时翻倍还判了假 FAIL。
 
 > `--expect` 只认 activity/rid/text/desc 四种键，本来就不吃坐标；别把坐标塞进 `text=` 绕过它。
-> 跨页用 activity **短类名**（别写全名，包段会漂移）；页面内用 rid / text / desc。
-> 判断界面归属看 `activity`（见下面「判定界面归属」节），判断控件看 `rid`/文字，判断视觉现象看截图/OCR。
+> 锚点写法（短类名优先）见下面 `--expect` 那节的锚点优先级；判断界面归属看 `activity`（见「判定界面归属」节），
+> 判断控件看 `rid`/文字，判断视觉现象看截图/OCR。
 
 #### 术语：预期 / check / finding
 
@@ -384,13 +384,15 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<按钮>", expect="rid=<落点 
   expect="rid=dialog_title|text=添加课程"   ❌ 跨键混写会被工具拒绝
 ```
 
-> **`--expect` 锚点优先级（2026-11-29 实测修订）**：
+> **`--expect` 锚点优先级**：
 > 1. 跨页跳转用 **activity 短类名**，如 `activity=TimetableActivity` —— **别写全名**。
 >    真机实测过 ROM 在包段里插 `.feature.` 导致全名漂移、检查点整片落空；
 >    短类名按完整类名段匹配，漂移后仍命中，且不会把 `EditTimetableActivity`
 >    误判成 `TimetableActivity`。
 > 2. 页面内（同一 activity）用 **rid / text / desc** 语义锚点。
 > 3. `class` 不是 `--expect` 的键（它属于点击定位 `via` 那一层），传进去会被直接拒绝。
+>
+> 界面归属判定（「判定界面归属」节）引用的就是这里这条优先级。
 
 返回里多了 `checkpoint`：
 
@@ -863,7 +865,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 | **验证没发生**：预置条件造不出来 / 入口进不去 / 页面打不开 / 用户手动终止 | **BLOCKED** |
 | 工具层/环境异常导致会话未完成执行（断连等） | **ERROR** |
 
-**崩溃/ANR 分级处置（用户规则 2026-12-04 修订：被测/关联包崩 → FAIL；其它进程崩 → 按预期判 + 异常标注）**：
+**崩溃/ANR 分级处置（用户规则：被测/关联包崩 → FAIL；其它进程崩 → 按预期判 + 异常标注）**：
 - 被测/关联包崩溃 → 工具立即把会话置为**终态**（后续动作被硬拒，退出码 3），只剩一件事：
   记 FAIL（有清单用 `check`，没有用 `finding`）并 `finish --status FAIL` 收尾
 - 其它进程崩溃 → 不打断执行，**也不改结论**：用例按其预期判定（预期全过就是 PASS）。
@@ -902,7 +904,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来不及了，通过率永久多一条
 假记录。跑完自检、装完机验证这类「不是用例」的会话，正确做法是趁它还是 `running`：
 
-```bash
+```powershell
 & "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" abandon `
     --id N --reason "作废：装机冒烟，不是用例"
 ```
@@ -935,7 +937,7 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 只要这次跑动**不是用例**（自检工具、验证某个刚改的地方有没有生效、造一份数据
 看看长什么样），开会话时就加 `--diag`：
 
-```bash
+```powershell
 & "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" start `
     --title "验证 xx 是否生效" --input "@<说明文件>" --package <包名> --diag
 ```
@@ -1038,11 +1040,8 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 判断「是否进入了某个界面」，看**当前前台 activity**，不要用界面上的文字去猜 ——
 同一个界面在不同入口下文案可能不同，而 activity 是确定的。
 
-- 写 `--expect activity=` 时用**短类名**（见上面 `--expect` 那节），别写全名：
-  ROM 会在包段里插段（实测 `com.zui.calendar.timetable.*` 变成
-  `com.zui.calendar.feature.timetable.*`），全名一漂移检查点就整片落空；
-  短类名按完整类名段匹配，漂移后仍命中，也不会把 `EditTimetableActivity`
-  误判成 `TimetableActivity`。
+- 写 `--expect activity=` 时用**短类名**（完整口径见上面 `--expect` 的锚点优先级节）：
+  全名会因 ROM 在包段里插段而漂移（真实案例见那一节），短类名漂移后仍命中。
 - 判断某控件 / 文字是否存在看 `rid` / OCR；判断视觉现象看截图。
 - 弹窗消失、回到原应用，是「点掉弹窗」成功的一般表现。
 

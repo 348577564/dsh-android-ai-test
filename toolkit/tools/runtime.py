@@ -129,6 +129,19 @@ KNOWLEDGE_DIR = Path(os.environ.get(
 RECORD_DIR = STORAGE_DIR / "run_history"
 TMP_DIR = STORAGE_DIR / "tmp"
 
+
+def tmp_dir_for(serial: str | None) -> Path:
+    """多设备临时目录：有 serial 时落到 storage/tmp/<serial>/，避免同名文件互撞
+    （2026-12-09 S7a；无 serial 时退回全局 tmp，单设备路径不变）。"""
+    if not serial:
+        return TMP_DIR
+    d = TMP_DIR / serial
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return d
+
 # ★ 两个子目录在模块加载时就建好。
 #
 #   为什么不懒建（用到才建）：

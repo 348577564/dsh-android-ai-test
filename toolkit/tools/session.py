@@ -892,9 +892,12 @@ def main() -> None:
 
     sub.add_parser("list")
     sub.add_parser("current")
-    sub.add_parser("doctor",
-                   help="派发前对账：running 会话/会话号/设备锁/拒绝流水 → "
-                        "verdict + exit code（0=可派发，1=有告警，2=有硬拦截）")
+    sub.add_parser("devices", help="列出在线 Android 设备（多设备开工第一步）")
+    _doc = sub.add_parser("doctor",
+                          help="派发前对账：running 会话/会话号/设备锁/拒绝流水 → "
+                               "verdict + exit code（0=可派发，1=有告警，2=有硬拦截）")
+    _doc.add_argument("--serial", default=None,
+                      help="多设备：只对本机对账（running 会话按 device 过滤、锁/拒绝流水按机）")
     # abandon 以前只解绑指针，**不动 sessions.status** —— 于是被放弃的会话
     # 永远停在 'running'：列表里看着还在跑、仪表盘 running_n 一直不归零
     # （2026-11-09 本机踩过：自测误开的 #51 就是这么变成僵尸的）。
@@ -956,7 +959,7 @@ def main() -> None:
         #
         #    处置：发现还有 running 会话就停下，并给两条明确出路 ——
         #    不要静默新建，也不要硬拦（AI 可能确实需要重开）。
-        _cur = current_session()
+        _cur = current_session(args.device)
         if _cur:
             try:
                 _s = db.get_session(_cur)
@@ -1024,7 +1027,25 @@ def main() -> None:
         #   （logcat setup / 常亮 / 输入法 / 冷启动复位）。锁被占 = 另一个执行者
         #   正在设备上 → 在**建会话、建目录之前**就中止，被拒的 start 不留任何残留。
         import guard
-        guard.acquire_device_lock("session.start")
+        guard.acquire_device_lock("session.start", serial=args.device)
+
+        # ★ 多设备（2026-12-09）：在线数 != 1 台时必传 --device，绝不猜。
+        #   单设备路径不变（args.device 可省）。
+        from common import online_serials
+        _online = online_serials()
+        if len(_online) != 1 and not args.device:
+            raise SystemExit(
+                f"当前在线 {len(_online)} 台设备（{'、'.join(_online) or '0 台'}），"
+                "必须显式指定 --device <SN>：\n"
+                "  session.py devices    # 列出在线设备\n"
+                "  session.py start ... --device HA24ELYE")
+        _device_offline_note = ""
+        if args.device and _online and args.device not in _online:
+            # 不硬拦：start 的设备操作本就是 best-effort（离线也能建会话）。
+            # 但要在 note 里说清，别让执行者以为已经绑上并操作了这台设备。
+            _device_offline_note = (
+                f"⚠️ --device {args.device} 当前不在线（在线：{'、'.join(_online)}）；"
+                "会话已绑定该 serial，但设备操作会失败，连上前请确认")
 
         # 只有通过重复会话检查和参数校验后才建运行目录。
         _rec = new_record_dir()
@@ -1110,6 +1131,8 @@ def main() -> None:
             device_note = "；".join(notes)
         else:
             device_note = "设备未连接（连上后手动跑 logcat.py setup + logcat.py clear）"
+        if _device_offline_note:
+            device_note = device_note + "；" + _device_offline_note
 
         # ── 冷启动复位：把起点钉死在「App 冷启动后的首页」────────────────
         # 为什么默认做（2026-10-15 定）：起点如果取决于「上一次停在哪个界面」，
@@ -1452,7 +1475,8 @@ def main() -> None:
             #   连接要释放（finish 后还有 observe 等调用，别多占 adb）。
             try:
                 import common as _common_mod
-                _d = _common_mod.try_connect(None)
+                _d = _common_mod.try_connect(
+                    _session_row.get("device") or getattr(args, "device", None))
                 if _d is None:
                     _ver_err = "try_connect(None) 连不上设备"
                 else:
@@ -1585,7 +1609,7 @@ def main() -> None:
                                                         else "当前会话没有 run_id")})
         cleanup_warning = None
         try:
-            clear_current(sid)
+            clear_current(sid, serial=_session_row.get("device"))
         except (ValueError, OSError) as error:
             cleanup_warning = f"Conclusion committed, but current pointer cleanup failed: {error}"
         crash_n = _crash_n  # PASS 闸门处已算过，直接复用
@@ -1724,7 +1748,7 @@ def main() -> None:
                        else "当前会话没有 run_id")}
         db.finish_session(sid, final, f"作废：{reason}")
         if cur == sid:
-            clear_current(sid)
+            clear_current(sid, serial=row.get("device"))
         emit(True, {"session_id": sid, "status": final, "reason": reason,
                     "stale_run_id": _stale_run,
                     "video_recording": _video_result,
@@ -1775,7 +1799,7 @@ def main() -> None:
                 failed.append({"id": s["id"], "error": str(e)})
                 continue
             if cur == s["id"]:
-                clear_current(s["id"])
+                clear_current(s["id"], serial=s.get("device"))
             done.append({"id": s["id"], "status": final,
                          "stale_run_id": bool(_run_id) and run_dir_missing(_run_id),
                          "video_recording": _video_result,
@@ -1867,13 +1891,29 @@ def main() -> None:
             # 读不到任何会话，等同于"无 running 会话"。
             conn = _sqlite3.connect(":memory:")
             conn.execute("CREATE TABLE sessions(id INTEGER, title TEXT, "
-                         "started_at TEXT, kind TEXT, status TEXT)")
+                         "started_at TEXT, kind TEXT, status TEXT, device TEXT)")
             conn.execute("CREATE TABLE events(session_id INTEGER, created_at TEXT)")
         conn.row_factory = _sqlite3.Row
         now = _dt.now()
-        rows = conn.execute(
-            "SELECT id, title, started_at, kind FROM sessions "
-            "WHERE status='running' ORDER BY id").fetchall()
+        _doc_serial = getattr(args, "serial", None)
+        if _doc_serial:
+            # 多设备对账：只看绑本机的 running 会话；老会话 device=NULL 无法判定
+            # 属于谁，降级为 warning 而不是 blocking（见下方），避免误拦别的机。
+            rows = conn.execute(
+                "SELECT id, title, started_at, kind, device FROM sessions "
+                "WHERE status='running' AND (device=? OR device IS NULL) ORDER BY id",
+                (_doc_serial,)).fetchall()
+            _null_device = [r for r in rows if r["device"] is None]
+            rows = [r for r in rows if r["device"] is not None]
+            for r in _null_device:
+                warnings.append(
+                    f"running 会话 #{r['id']}「{r['title']}」未绑定设备（老会话）→ "
+                    "无法判定是否属于本机，请人工确认或 abandon --id "
+                    f"{r['id']}；本机对账不把它算成硬拦截")
+        else:
+            rows = conn.execute(
+                "SELECT id, title, started_at, kind, device FROM sessions "
+                "WHERE status='running' ORDER BY id").fetchall()
         for r in rows:
             last = conn.execute(
                 "SELECT MAX(created_at) AS c FROM events WHERE session_id=?",
@@ -1892,7 +1932,7 @@ def main() -> None:
                 f" → 在跑就等它结束；残留就 session.py reap 或 abandon --id {r['id']}")
         if not rows:
             infos.append("无 running 会话")
-        _cur = current_session()
+        _cur = current_session(_doc_serial)
         if _cur:
             try:
                 _st = (db.get_session(_cur) or {}).get("status")
@@ -1906,7 +1946,7 @@ def main() -> None:
         #   执行者的两个工具调用之间（AI 决策 1~15 秒）锁本来就是空的，probe 会
         #   假阴性说"空闲"。改判据：**近期有持有记录 + 那个 pid 还活着**才算有人。
         #   probe 只用来补一条"此刻确实被占"的硬证据。
-        h = guard.read_holder() or {}
+        h = guard.read_holder(_doc_serial) or {}
         _h_pid = h.get("pid")
         _h_alive = False
         if isinstance(_h_pid, int) and _h_pid > 0:
@@ -1921,7 +1961,7 @@ def main() -> None:
             _h_fresh = (now.timestamp() - _h_ts) <= 1800
         except (ValueError, TypeError):
             pass
-        probe = guard.probe_lock()
+        probe = guard.probe_lock(_doc_serial)
         if probe["state"] == "held":
             blocking.append(
                 f"设备锁此刻被另一进程持有（tool={h.get('tool')} session={h.get('session')} "
@@ -1939,16 +1979,33 @@ def main() -> None:
                 _h_note = (f"（device.lock.info 里的 pid={_h_pid} tool={h.get('tool')} "
                            "已退出 → 过期记录，可忽略）")
             infos.append("设备锁空闲，无活跃持有者" + _h_note)
-        rej = guard.recent_rejections(30)
+        rej = guard.recent_rejections(30, serial=_doc_serial)
         if rej:
             warnings.append(
                 f"近 30 分钟有 {len(rej)} 次设备操作被守卫拒绝，最近：{rej[-1]}")
         verdict = ("⛔ 不可派发" if blocking
                    else ("⚠️ 可派发，但先看告警" if warnings else "✅ 可派发"))
-        print(json.dumps({"verdict": verdict, "blocking": blocking,
-                          "warnings": warnings, "info": infos},
+        print(json.dumps({"verdict": verdict, "serial": _doc_serial,
+                          "blocking": blocking, "warnings": warnings, "info": infos},
                          ensure_ascii=False, indent=2))
         raise SystemExit(2 if blocking else (1 if warnings else 0))
+    elif args.cmd == "devices":
+        # 多设备开工第一步：列在线设备 + 当前是否已有会话绑定（2026-12-09）。
+        from common import online_serials
+        _online = online_serials()
+        _bound: dict[str, int | None] = {}
+        try:
+            for r in db.list_sessions(50):
+                if str(r.get("status")) == "running" and r.get("device"):
+                    _bound.setdefault(r["device"], r.get("id"))
+        except Exception:  # noqa: BLE001
+            pass
+        print(json.dumps({
+            "online": _online, "count": len(_online),
+            "running_bound": _bound,
+            "hint": ("单台可直接 start；多台必须每次 start --device <SN>，"
+                     "设备工具传 --serial <SN>"),
+        }, ensure_ascii=False, indent=2))
     elif args.cmd == "list":
         print(json.dumps(db.list_sessions(20), ensure_ascii=False, indent=2))
     elif args.cmd == "current":
