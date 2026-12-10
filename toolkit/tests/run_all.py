@@ -56,6 +56,7 @@ MODULES = [
     "test_reversal.py",
     "test_run_dir.py",
     "test_serial_pointer.py",
+    "test_pointer_dangling.py",
     "test_suspect_timeliness.py",
     "test_system_shade.py",
     "test_toast.py",

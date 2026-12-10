@@ -1414,6 +1414,18 @@ class SessionDB:
         except sqlite3.Error:
             return {"ok": False, "files": 0, "dirs": 0}
         ok = cur.rowcount > 0
+        # ★ 当前会话指针必须跟着清（2026-12-10 用例 40 那轮报回来的现场）。
+        #
+        #   测试台删一条会话时，如果它恰好躺在当前指针里，删完数据库行
+        #   指针就变成悬空号：之后不带 --id 的 check/finish 拿着一个库里没有的
+        #   号往下走，报出来的是「这条用例的原文里解析不出预期结果段」这种
+        #   误导性错误（它查 user_input 查不到工具包含的那个会话）。
+        #   删除自己已经提交，指针清不掉只不过留个孤儿文件（check/finish 那边
+        #   现在会自愈），所以这里不能因它把删除接口搬失败。
+        try:
+            drop_pointer_value(session_id)
+        except Exception:  # noqa: BLE001
+            pass
         if not ok or not remove_evidence:
             return {"ok": ok, "files": 0, "dirs": 0}
 
@@ -1868,7 +1880,46 @@ def clear_current(expected_id: int | None = None,
                 return
         except FileNotFoundError:
             return
+        except ValueError:
+            # 指针文件里写的不是数字（被写坏/半截）：当作"没有指针"，别把
+            # finish/abandon 顶在一个 ValueError 上（2026-12-10 复盘补的口子）。
+            return
     _current_file(serial).unlink(missing_ok=True)
+
+
+def pointer_files() -> list[Path]:
+    """现存的所有「当前会话号」指针文件：机器级一份 + 每台设备一份。
+
+    只给**清理与自检**用。读取路由一律走 `_current_file()`（那里有
+    "多份指针不猜" 的规则），这个函数不参与路由。
+    """
+    out: list[Path] = []
+    base = STORAGE_DIR / "current_session"
+    if base.is_file():
+        out.append(base)
+    out.extend(sorted(STORAGE_DIR.glob("current_session.*")))
+    return out
+
+
+def drop_pointer_value(session_id: int) -> int:
+    """把**值恰好等于 session_id** 的指针文件抹掉，返回抹掉的份数。
+
+    用途：抹掉悬空指针（指针指向库里已经不存在的会话号）。只按值匹配 ——
+    别的会话还活着（值不同）就一份都不碰，不会误清别人的排队号。
+    """
+    n = 0
+    for p in pointer_files():
+        try:
+            if int(p.read_text(encoding="utf-8").strip()) != session_id:
+                continue
+        except (OSError, ValueError):
+            continue
+        try:
+            p.unlink(missing_ok=True)
+            n += 1
+        except OSError:
+            pass
+    return n
 
 
 def current_session(serial: str | None = None) -> int | None:
@@ -1878,4 +1929,8 @@ def current_session(serial: str | None = None) -> int | None:
     try:
         return int(_current_file(serial).read_text(encoding="utf-8").strip())
     except FileNotFoundError:
+        return None
+    except ValueError:
+        # 指针文件里不是数字（被写坏/半截）：当作“没有进行中的会话”，
+        # 让上层走到那句读得懂的报错，而不是一个 traceback。
         return None

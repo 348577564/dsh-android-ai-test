@@ -177,6 +177,43 @@ def online_serials() -> list[str]:
         return []
 
 
+def device_info(serial: str) -> dict:
+    """一台设备的派发关键信息（2026-12-10 用户要求）：
+
+    SN、型号（market name 优先）、Android 版本、设备名称。
+    主 Agent「点名设备」就靠这四样 —— SN 用来传 --serial，型号/名称给人看。
+    逐项查询互不拖累：某项失败填 None，不让整台报不出来。
+    """
+    info: dict = {"serial": serial, "model": None, "android": None,
+                  "name": None}
+    try:
+        import adbutils
+        d = adbutils.adb.device(serial)
+        props = {"model": "ro.product.model",
+                 "market": "ro.product.marketname",
+                 "android": "ro.build.version.release",
+                 "name": "ro.product.device"}
+        vals: dict[str, str | None] = {}
+        for k, prop in props.items():
+            try:
+                vals[k] = d.getprop(prop).strip() or None
+            except Exception:  # noqa: BLE001
+                vals[k] = None
+        # 型号：marketname（如 "Lenovo Legion 2 Pro"）比 model（如 "L70021"）
+        # 对人友好；marketname 缺了退回 model。
+        info["model"] = vals["market"] or vals["model"]
+        info["android"] = vals["android"]
+        # 设备名称：Settings 里用户可见的名字（蓝牙/投屏用的那个）。
+        try:
+            info["name"] = d.shell(
+                "settings get global device_name").strip() or vals["name"]
+        except Exception:  # noqa: BLE001
+            info["name"] = vals["name"]
+    except Exception:  # noqa: BLE001  设备掉线等 —— 返回 SN 占位
+        pass
+    return info
+
+
 def resolve_serial(serial: str | None) -> str:
     """确定本次要操作的设备（2026-12-09 多设备 S5）。
 

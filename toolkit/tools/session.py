@@ -22,8 +22,8 @@ from common import (case_expectations, emit, find_case_file_by_ref,
                     steps_hint)
 import sqlite3
 from db import (  # noqa: I001
-    DB_FILE, INTERIM, STATUSES, SessionDB, clear_current, current_session,
-    get_db,
+    DB_FILE, INTERIM, STATUSES, SessionDB, current_session,
+    drop_pointer_value, get_db,
     run_dir_missing, run_dir_path, set_current,
 )
 from runtime import (
@@ -246,6 +246,61 @@ _CRASH_ZERO_RE = re.compile(
     r"|0\s*(?:个|条|次)\s*(?:崩溃|crash|anr)",
     re.IGNORECASE)
 _CRASH_POS_RE = re.compile(r"崩溃|闪退|crash|anr|fatal\s+exception", re.IGNORECASE)
+
+
+def _sid_or_exit(db, args, *, empty_hint: str = "") -> int:
+    """会话号来源：`--id` 优先，其次当前指针；**指针悬空时自愈 + 诚实报错**。
+
+    为什么要有这个函数（2026-12-10 会话 #15 事故）：当前指针被写成了一个库里
+    根本不存在的号（#16），而 check/finding/finish 只判断「有没有号」不判断
+    「这个号在不在库里」，于是拿着悬空号往下走 —— check 因为查不到 user_input，
+    报出来的是**「这条用例的原文里解析不出预期结果段」**，把人和执行者都带到
+    别的方向上去了，第 2 条预期当场勾不上。
+
+    规矩（与 `perm-intent` 分支里 2026-11-27 那条注释同源）：不猜、不静默降级。
+    号来路不正时说明白，并顺手把按值匹配的悬空指针抹掉（`drop_pointer_value`），
+    免得下一次调用继续踩；活会话的指针（值不同）一份都不碰。
+    """
+    raw = getattr(args, "id", None)
+    sid = raw or current_session()
+    if not sid:
+        raise SystemExit(empty_hint or
+                         "没有进行中的会话，先 session.py start（或用 --id 指定）")
+    _row = db.get_session(sid)
+    if _row is None:
+        if raw:
+            raise SystemExit(f"会话 #{sid} 在库里不存在（--id 给错了？）—— "
+                             "看有哪些：session.py list")
+        n = drop_pointer_value(sid)
+        raise SystemExit(
+            f"当前会话指针悬空：指针里写着 #{sid}，但库里没有这条会话"
+            f"（已按值抹掉 {n} 份指针文件）\n"
+            "  这条命令没有判定对象，不猜、不降级：先 session.py list 确认在跑的是哪条，"
+            "再给本命令加 --id <真实会话id>；\n"
+            "  上一条用例已经收尾的话，正常路径是重新 session.py start。")
+    # ★ 指针指向一条**已收尾**的会话，和指向一个不存在的号是同一类事故
+    #   （2026-12-10 现场：库里 17 号是 diag 会话，11:44 就 BLOCKED 收尾了，
+    #    机器级指针却还写着 17 —— 下一条不带 --id 的 check 会把结论记到它头上，
+    #    报出来的还是那句「解析不出预期结果段」，因为 17 号根本没传过 --case）。
+    #   只管指针送来的号：人用 --id 显式点名一条已收尾会话（补记、改判）照旧放行。
+    if not raw and str(_row.get("status")) != "running":
+        _n = drop_pointer_value(sid)
+        raise SystemExit(
+            "当前会话指针指向 #%s，可它已经收尾了（status=%s，标题「%s」）——"
+            "已按值抹掉 %d 份指针文件。\n"
+            "  收尾过的会话不是判定对象：不猜、也不往里写。"
+            "先 session.py list 看谁还在跑；\n"
+            "  上一条用例确实结束了，正路是重新 session.py start。"
+            % (sid, _row.get("status"), _row.get("title") or "", _n))
+    h = getattr(args, "handle", None)
+    if h is not None and int(h) != int(sid):
+        raise SystemExit(
+            f"--handle {h} 与本次要写入的会话 #{sid} 不是同一条 —— 拒绝。\n"
+            "  句柄是这条用例的排队号，记录只能落在它自己的会话里。\n"
+            f"  确认一下：#{h} 还在跑吗？它已 finish 的话指针已清，"
+            "说明这条用例该重新 start；\n"
+            "  句柄拿错了就先 session.py list 看清楚再动。")
+    return sid
 
 
 def _summary_crash_hit(summary: str):
@@ -815,6 +870,9 @@ def main() -> None:
                         "只有自动对不上、而你确定是第几条时才手填")
     s.add_argument("--id", type=int, default=None,
                    help="记录到指定会话（不给就记到当前会话）")
+    s.add_argument("--handle", type=int, default=None,
+                   help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
+                        "不一致就直接报错，不给则不校验")
 
     # ★ 勾 checklist：一个验证点勾一次，证据自动绑当下这一帧。
     #
@@ -837,6 +895,9 @@ def main() -> None:
     s.add_argument("--reversal-why", default="", dest="reversal_why",
                    help="上次 FAIL 这次判 PASS 时必填：为什么翻转的真 PASS 自检理由")
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
+    s.add_argument("--handle", type=int, default=None,
+                   help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
+                        "不一致就直接报错，不给则不校验")
 
     # ★ 批量记断言：一次调用写多条
     #
@@ -856,6 +917,9 @@ def main() -> None:
                    help="JSON 文件：数组，每项 {status, expect, actual, "
                         "event_id:[..], note}")
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
+    s.add_argument("--handle", type=int, default=None,
+                   help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
+                        "不一致就直接报错，不给则不校验")
 
     s = sub.add_parser("finish")
     s.add_argument("--status", required=True, choices=STATUSES)
@@ -872,6 +936,9 @@ def main() -> None:
                    help="（兼容用，收下忽略）设备 serial；finish 不连设备")
     s.add_argument("--id", type=int, default=None,
                    help="收尾指定会话（不给就收尾当前会话）")
+    s.add_argument("--handle", type=int, default=None,
+                   help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
+                        "不一致就直接报错，不给则不校验")
     s.add_argument("--ack-crash", action="store_true", dest="ack_crash",
                    help="summary 里的崩溃字样属误报（库里 0 个 crash 事件时判 PASS 才需要）。"
                         "ack 会作为事件落库，可审计")
@@ -1055,7 +1122,12 @@ def main() -> None:
         sid = db.start_session(title, user_input, args.device,
                                kind="diag" if args.diag else "test",
                                run_id=_rec.name)
-        set_current(sid)
+        # ★ 写入侧也要按设备走。以前 start 不带 serial（写机器级 current_session），
+        #   收尾却按 serial 去清（clear_current(sid, serial=row["device"])）——两头根本
+        #   不是同一个文件，机器级那份没人清，盘上就留下一条指向已收尾会话的
+        #   指针（2026-12-10 的 17 号）。收尾侧现在改成按值抹（见 finish），这里把
+        #   写入侧摆正：给了 --device 就写 current_session.<SN>。
+        set_current(sid, serial=args.device)
         # ★ 归属句柄：此后**每一次设备调用都带 handle=<这个 sid>**。工具拿它回库
         #   校验两件事 —— 会话还开着吗、它自己的运行目录是哪个；任一不成立就地
         #   报错、不碰设备、不落证据。运行目录的归属只有 `sessions.run_id` 一个
@@ -1264,9 +1336,7 @@ def main() -> None:
             pass
         print(json.dumps(out, ensure_ascii=False))
     elif args.cmd == "finding":
-        sid = args.id if getattr(args, "id", None) else current_session()
-        if not sid:
-            raise SystemExit("没有进行中的会话，先 session.py start（或用 --id 指定）")
+        sid = _sid_or_exit(db, args)
         # ★ 有清单时 PASS 只能走 check：finding 没有「证据绑当帧 + 两次勾选之间
         #   必须有新动作」的门禁，放它写 PASS 等于把 checklist 护栏整个拆掉。
         #   用户裁决（2026-11-29）：「代码确定就不依赖 Agent；假 PASS 比判 FAIL 更危险」。
@@ -1285,9 +1355,7 @@ def main() -> None:
         emit(True, {"finding_id": fid, "evidence_event_ids": args.event_id,
                     "expect_id": _eid, "expect_label": _elab})
     elif args.cmd == "check":
-        sid = args.id if getattr(args, "id", None) else current_session()
-        if not sid:
-            raise SystemExit("没有进行中的会话，先 session.py start（或用 --id 指定）")
+        sid = _sid_or_exit(db, args)
         items = _checklist(db, sid)
         if not items:
             raise SystemExit(
@@ -1383,9 +1451,7 @@ def main() -> None:
         emit(True, out)
     elif args.cmd == "findings-batch":
         # 一次写多条断言。任何一条不合法就整批不写（避免写一半）。
-        sid = args.id if getattr(args, "id", None) else current_session()
-        if not sid:
-            raise SystemExit("没有进行中的会话，先 session.py start（或用 --id 指定）")
+        sid = _sid_or_exit(db, args)
         try:
             # ★ utf-8-sig：PowerShell 的 `Set-Content -Encoding utf8` 会写
             #   BOM，直接 json.loads 会报 "Unexpected UTF-8 BOM"。
@@ -1439,6 +1505,17 @@ def main() -> None:
         # ⚠️ 顺序要紧：先校验理由，**通过后才清终态**。
         # 反过来会导致"无理由被拒"的那次调用已把终态抹掉，
         # 第二次不带理由的 resume 反而放行（真实 bug）。
+        # ★ 根因修复（2026-12-10）：校验必须在**任何状态变更之前**。这里曾经把一个库里
+        #   根本不存在的号写进了当前指针：resume --id 16 → 下面三步（clear_termination /
+        #   set_session_status）全是 UPDATE，命中 0 行静默通过，只有 set_current(16) 真写进了
+        #   文件 → 指针悬空，而且它把正在跑的 #15 顶掉了（finish 的 clear_current(15) 因值不匹配
+        #   直接 return，16 就永远留在那儿）。db.set_current 本身不查库（单测要求它能离线写），
+        #   所以守卫放在唯一会拿别人的号来 set_current 的入口上。
+        if not db.get_session(args.id):
+            raise SystemExit(
+                f"会话 #{args.id} 在库里不存在，resume 什么都不做"
+                "（尤其不会去动当前会话指针）。\n"
+                "  看有哪些会话：session.py list")
         was_terminated = db.get_termination(args.id)
         note = maybe_file(args.note) if args.note else ""
         if was_terminated and not note:
@@ -1447,7 +1524,8 @@ def main() -> None:
                 f"resume --id {args.id} --note \"为什么可以继续（如已确认偶发、已恢复前置）\"")
         db.clear_termination(args.id)
         db.set_session_status(args.id, "running")
-        set_current(args.id)
+        # 与 start 同路：按这条会话自己绑的 serial 写指针
+        set_current(args.id, serial=(db.get_session(args.id) or {}).get("device"))
         if note:
             db.log_event(args.id, "note", "session resume", note)
         out = {"ok": True, "session_id": args.id, "status": "running"}
@@ -1459,9 +1537,9 @@ def main() -> None:
                                  "（finish 会硬拒）；按现行口径应判 FAIL")
         print(json.dumps(out, ensure_ascii=False))
     elif args.cmd == "finish":
-        sid = args.id if getattr(args, "id", None) else current_session()
-        if not sid:
-            raise SystemExit("没有进行中的会话（要收尾别的会话请加 --id）")
+        sid = _sid_or_exit(
+            db, args,
+            empty_hint="没有进行中的会话（要收尾别的会话请加 --id）")
         summary = maybe_file(args.summary)
         _session_row = db.get_session(sid) or {}
         _run_id = _session_row.get("run_id")
@@ -1608,8 +1686,10 @@ def main() -> None:
                                                         if _stale_run
                                                         else "当前会话没有 run_id")})
         cleanup_warning = None
+        # 按值抹（drop_pointer_value）而不是按 serial 猜文件：收尾的号只有一个，
+        # 值匹配就绝不可能抹到别人的排队号，也不怕写入/清除两头走了不同文件。
         try:
-            clear_current(sid, serial=_session_row.get("device"))
+            drop_pointer_value(sid)
         except (ValueError, OSError) as error:
             cleanup_warning = f"Conclusion committed, but current pointer cleanup failed: {error}"
         crash_n = _crash_n  # PASS 闸门处已算过，直接复用
@@ -1716,15 +1796,13 @@ def main() -> None:
                 "没有进行中的会话可放弃。\n"
                 "  想作废历史记录里某条：session.py abandon --id <会话id> --reason \"...\"\n"
                 "  看有哪些：session.py list")
-        cur = current_session()
         row = db.get_session(sid) or {}
         if not row:
             raise SystemExit(f"会话 #{sid} 不存在")
         status = str(row.get("status"))
         if status not in INTERIM:
             # 已经有结论了：绝不覆盖人写过的判定，只把会话号解绑。
-            if cur == sid:
-                clear_current(sid)
+            drop_pointer_value(sid)
             emit(True, {"session_id": sid, "status": status,
                         "stale_run_id": run_dir_missing(row.get("run_id")),
                         "note": f"会话 #{sid} 已是结论态（{status}），"
@@ -1747,8 +1825,7 @@ def main() -> None:
             "reason": ("运行目录已不存在（stale run_id）" if _stale_run
                        else "当前会话没有 run_id")}
         db.finish_session(sid, final, f"作废：{reason}")
-        if cur == sid:
-            clear_current(sid, serial=row.get("device"))
+        drop_pointer_value(sid)
         emit(True, {"session_id": sid, "status": final, "reason": reason,
                     "stale_run_id": _stale_run,
                     "video_recording": _video_result,
@@ -1776,7 +1853,6 @@ def main() -> None:
                         "note": f"{len(stale)} 个会话会被回收（--dry-run，未动库）"})
             raise SystemExit(0)
         done, failed = [], []
-        cur = current_session()
         for s in stale:
             reason = (f"自动回收：{s['idle_min']:g} 分钟无新事件"
                       f"（阈值 {args.idle_min:g} 分钟），最后活动 {s['last_activity']}，"
@@ -1798,8 +1874,7 @@ def main() -> None:
             except (ValueError, sqlite3.Error, OSError) as e:  # noqa: PERF203
                 failed.append({"id": s["id"], "error": str(e)})
                 continue
-            if cur == s["id"]:
-                clear_current(s["id"], serial=s.get("device"))
+            drop_pointer_value(s["id"])
             done.append({"id": s["id"], "status": final,
                          "stale_run_id": bool(_run_id) and run_dir_missing(_run_id),
                          "video_recording": _video_result,
@@ -1990,19 +2065,50 @@ def main() -> None:
                          ensure_ascii=False, indent=2))
         raise SystemExit(2 if blocking else (1 if warnings else 0))
     elif args.cmd == "devices":
-        # 多设备开工第一步：列在线设备 + 当前是否已有会话绑定（2026-12-09）。
-        from common import online_serials
+        # 多设备开工第一步：列在线设备（SN/型号/Android 版本/设备名称）+ 绑定状态
+        # （2026-12-10 用户要求：点名设备要有型号等信息；已占用要明说哪台被占）。
+        from common import device_info, online_serials
         _online = online_serials()
         _bound: dict[str, int | None] = {}
         try:
-            for r in db.list_sessions(50):
+            # kind=None：diag 会话也占设备 —— 漏了它就会误报"可派发"
+            # （实测：diag #16 绑着 A5790477，默认 kind='test' 查不到 → 误报）。
+            for r in db.list_sessions(50, kind=None):
                 if str(r.get("status")) == "running" and r.get("device"):
                     _bound.setdefault(r["device"], r.get("id"))
         except Exception:  # noqa: BLE001
             pass
+        _infos = [device_info(sn) for sn in _online]
+        for _d in _infos:
+            _sid = _bound.get(_d["serial"])
+            if _sid:
+                _d["bound_session"] = _sid
+                _d["available"] = False
+            else:
+                _d["available"] = True
+        _free = [d["serial"] for d in _infos if d["available"]]
+        _busy = [d for d in _infos if not d["available"]]
+        if not _online:
+            _advice = "没有在线设备：`adb devices` 确认连接"
+        elif _busy and _free:
+            _advice = (f"可派发 {_free[0]}（{'、'.join(d['model'] or d['serial'] for d in _infos if d['available'])}）；"
+                       f"{_busy[0]['serial']}（{_busy[0]['model'] or ''}）已被会话 #{_busy[0]['bound_session']} 占用，"
+                       "不要再往它派第二个执行者")
+        elif _busy:
+            _advice = ("全部设备已被占用（" +
+                       "、".join(f"{d['serial']} → 会话 #{d['bound_session']}"
+                                 for d in _busy) +
+                       "）：等会话 finish 释放后再派发，或换设备")
+        elif len(_online) == 1:
+            _advice = "单台可直接 start"
+        else:
+            _advice = ("多台空闲：每次 start 指定 --device <SN>，设备工具传 --serial <SN>；"
+                       "未指定且会话未绑定设备时连接会被拒绝，不会挑错设备")
         print(json.dumps({
             "online": _online, "count": len(_online),
+            "devices": _infos,
             "running_bound": _bound,
+            "advice": _advice,
             "hint": ("单台可直接 start；多台必须每次 start --device <SN>，"
                      "设备工具传 --serial <SN>"),
         }, ensure_ascii=False, indent=2))

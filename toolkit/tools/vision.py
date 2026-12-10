@@ -33,7 +33,7 @@ def main() -> None:
     # 默认 2000：这类模型的 reasoning 开销很大，max_tokens 给小了会出现
     # completion_tokens 全被 reasoning 吃光、正文是空字符串的情况 ——
     # 看起来"调用成功"，实际什么都没答，比报错更坑。
-    p.add_argument("--max-tokens", type=int, default=2000)
+    p.add_argument("--max-tokens", type=int, default=4000)
     apply_stdin_args()   # 支持 --stdin-json（插件统一走 stdin 传参）
     args = p.parse_args()
 
@@ -54,47 +54,67 @@ def main() -> None:
     mime = "image/jpeg" if img.suffix.lower() in (".jpg", ".jpeg") else "image/png"
     b64 = base64.b64encode(img.read_bytes()).decode()
 
-    body = json.dumps({
-        "model": model,
-        "messages": [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": args.prompt},
-                {"type": "image_url",
-                 "image_url": {"url": f"data:{mime};base64,{b64}"}},
-            ],
-        }],
-        "max_tokens": args.max_tokens,
-    }).encode()
+    # ★ 预算兜底 + 空回答自动重试（2026-12-10 用例 05 那轮又踩）。
+    #
+    #   reasoning 型模型会把 completion_tokens 全花在思考上 → 正文空串。
+    #   空回答绝不能当「画面里没有」（2026-10-28 就出过这种误判），所以原来的
+    #   处置是 fail 出去让 AI 自己加大 --max-tokens 重来：白跑一轮，还落一条
+    #   llm_error 标注。现在自己兜住：
+    #     ① 首次请求的预算不低于 MIN_BUDGET（显式传小了也抬上来 —— 插件那边
+    #        是按 2000 传的，光改 argparse 默认值兜不住）；
+    #     ② 空回答就加倍再问一次，封顶 MAX_BUDGET；
+    #     ③ 还是不答才 fail，并把试过的预算写进报错。
+    MIN_BUDGET, MAX_BUDGET = 4000, 8000
 
-    req = urllib.request.Request(
-        base + "/chat/completions", data=body,
-        headers={"Content-Type": "application/json",
-                 "Authorization": f"Bearer {key}"})
-    try:
-        resp = json.load(urllib.request.urlopen(req, timeout=120))
-    except Exception as e:  # noqa: BLE001
-        fail(f"视觉模型调用失败: {e}")
+    def ask(budget: int):
+        req_body = json.dumps({
+            "model": model,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": args.prompt},
+                    {"type": "image_url",
+                     "image_url": {"url": f"data:{mime};base64,{b64}"}},
+                ],
+            }],
+            "max_tokens": budget,
+        }).encode()
+        rq = urllib.request.Request(
+            base + "/chat/completions", data=req_body,
+            headers={"Content-Type": "application/json",
+                     "Authorization": f"Bearer {key}"})
+        try:
+            rp = json.load(urllib.request.urlopen(rq, timeout=120))
+        except Exception as e:  # noqa: BLE001
+            fail(f"视觉模型调用失败: {e}")
+        try:
+            tx = rp["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            fail(f"响应格式异常: {json.dumps(rp, ensure_ascii=False)[:300]}")
+        return (tx or ""), (rp.get("usage") or {})
 
-    try:
-        text = resp["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
-        fail(f"响应格式异常: {json.dumps(resp, ensure_ascii=False)[:300]}")
+    budget = max(args.max_tokens, MIN_BUDGET)
+    tried = []
+    while True:
+        text, usage = ask(budget)
+        tried.append(budget)
+        if text.strip() or budget >= MAX_BUDGET:
+            break
+        budget = min(budget * 2, MAX_BUDGET)
 
     # ★ 空回答必须当成失败，不能报 ok:true。
     #
     #   实测（2026-10-28）：max_tokens 太小时 reasoning 吃光预算，
     #   返回 text="" 且 ok:true。AI 看到 ok 就以为"模型说没有"，
     #   把"模型没答"误当成"画面里没有"—— 这是会直接导致误判的。
-    usage = resp.get("usage") or {}
-    if not (text or "").strip():
+    if not text.strip():
         reasoning = (usage.get("completion_tokens_details") or {}).get(
             "reasoning_tokens")
         fail(
             "视觉模型返回了空回答"
             + (f"（{reasoning} token 全花在 reasoning 上）" if reasoning else "")
-            + "。加大 --max-tokens 重试（如 3000），"
-              "或把问题问得更短更具体。**不要把空回答当成「画面里没有」**")
+            + "（已试预算 %s）。把问题问得更短更具体，或显式加大 --max-tokens。"
+              "**不要把空回答当成「画面里没有」**" % "/".join(str(x) for x in tried))
 
     # ★ 必须落一条事件，否则这条视觉断言**绑不到证据**。
     #
@@ -112,7 +132,7 @@ def main() -> None:
         f"问图：{args.prompt[:40]}",
         {"image": str(img), "prompt": args.prompt,
          "answer": text, "usage": usage,
-         "model": model, "max_tokens": args.max_tokens},
+         "model": model, "max_tokens": budget, "budgets_tried": tried},
         rel(img), None,
         datetime.now().isoformat(timespec="milliseconds"))
 

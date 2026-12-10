@@ -220,13 +220,43 @@ def _device() -> dict:
 
         for sn in devices:
             _ime = _ime_of(sn)
-            out["per_device"].append(
-                {"serial": sn, "ime": _ime, "ime_ok": _ime == IME_OK})
+            _d = {"serial": sn, "ime": _ime, "ime_ok": _ime == IME_OK}
+            # 2026-12-10：点名设备需要型号等信息 —— 补上（失败不影响 ime 字段）。
+            try:
+                from common import device_info
+                _info = device_info(sn)
+                _d["model"] = _info["model"]
+                _d["android"] = _info["android"]
+                _d["name"] = _info["name"]
+            except Exception:  # noqa: BLE001
+                pass
+            # 该设备是否已被 running 会话占用（diag 也占 —— kind=None 才查得到，
+            # 漏了会误报"可派发"，与 devices 同一个坑）。
+            try:
+                import db as _db
+                for _r in _db.get_db().list_sessions(50, kind=None):
+                    if (str(_r.get("status")) == "running"
+                            and _r.get("device") == sn):
+                        _d["bound_session"] = _r.get("id")
+                        _d["available"] = False
+                        break
+                else:
+                    _d["available"] = True
+            except Exception:  # noqa: BLE001
+                pass
+            out["per_device"].append(_d)
 
         if len(devices) > 1:
+            _busy = [d for d in out["per_device"] if not d.get("available", True)]
+            _free = [d["serial"] for d in out["per_device"] if d.get("available", True)]
             out["advice"] = ("多台设备在线（" + "、".join(devices) +
                              "）：为每次 start 指定 --device，设备工具传 --serial；"
                              "未指定且会话未绑定设备时连接会被拒绝，不会挑错设备。")
+            if _busy:
+                out["advice"] += (" 已被占用：" +
+                                  "、".join(f"{d['serial']}（会话 #{d.get('bound_session')}）"
+                                            for d in _busy) +
+                                  " → 只能派 " + ("、".join(_free) if _free else "无，等释放") + "。")
             for d in out["per_device"]:
                 if not d["ime_ok"]:
                     out["advice"] += (f" [{d['serial']} 输入法={d['ime'] or '(空)'}，"
