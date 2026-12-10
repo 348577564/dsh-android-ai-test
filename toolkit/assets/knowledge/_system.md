@@ -42,11 +42,12 @@
 
 ## 预装应用、应用卸载
 
-- 判断一个应用是否支持卸载：执行 `adb shell pm dump your_package_name`，看 `pkgFlags=[ ... ]` 这一行。
-  **含 `SYSTEM` → 不可卸载**（无论装在哪个目录）；**不含 `SYSTEM` → 可卸载**。
-  ⚠️ **不能用安装路径判断可卸性**：ZUI 大量可卸预装应用装在 `/system/preinstall/` 下（日历、便签、图库、时钟都是），
-  而 `/system/app/` 下也有不可卸的（如文件管理）——路径位置与能否卸载没有对应关系（真机 HA24ELYE 实测）。
-  注意 grep 要锚定 `pkgFlags=` 字面，输出里大量 `flags=0x0` 是 activity 级的噪音。
+- 判断一个应用是否支持卸载（**GUI 测试首选用法**）：进入 设置 → 应用管理 → 该应用详情页，看有没有「卸载」按钮。
+  **有「卸载」→ 可卸载；没有「卸载」（通常有「停用」）→ 不可卸载**（真机实测：日历/便签/图库/时钟有卸载，设置/桌面/文件管理/浏览器没有）。
+  这个方法在真机 HA2GYP3R 上与 `pm dump` 的 `pkgFlags` 含 `SYSTEM` 判据 8 包全一致。
+  ⚠️ 不看长按菜单、也不看安装路径：任务栏最近应用长按菜单的「卸载」不代表真能卸（PR#16 前的旧坑），
+  `/system/preinstall/` 下的应用全都可能可卸、`/system/app/` 下也有不可卸的——路径与可卸性没有对应关系。
+  （如需命令行快速判据：`adb shell pm dump <pkg>` 的 `pkgFlags=[ ... ]` 含 `SYSTEM` → 不可卸载。grep 要锚定 `pkgFlags=` 字面，`flags=0x0` 是 activity 级噪音。）
 - 查询一个应用是否已被安装：执行 `adb shell pm path your_package_name`，查看应用的安装路径。如果安装路径不为空，说明应用已安装，否则未安装。
 - 带销毁性的卸载用例，**动手前先记下 `pm path` 输出的 apk 路径**（或先 `ls /system/preinstall/` 找到对应目录——目录名与包名常常对不上，如 com.zui.notes 对应 ZuiNotes、com.zui.deskclock 对应 ZuiAlarm）。
 - 实测唯一可靠的恢复链：`adb shell pm install -r /system/preinstall/<应用目录>/<应用>.apk`。
