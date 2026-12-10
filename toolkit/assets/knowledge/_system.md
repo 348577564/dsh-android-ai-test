@@ -42,18 +42,10 @@
 
 ## 预装应用、应用卸载
 
-- 判断一个应用是否支持卸载（**GUI 测试首选用法**）：进入 设置 → 应用管理 → 该应用详情页，看有没有「卸载」按钮。
-  **有「卸载」→ 可卸载；没有「卸载」（通常有「停用」）→ 不可卸载**（真机实测：日历/便签/图库/时钟有卸载，设置/桌面/文件管理/浏览器没有）。
-  这个方法在真机 HA2GYP3R 上与 `pm dump` 的 `pkgFlags` 含 `SYSTEM` 判据 8 包全一致。
-  ⚠️ 不看长按菜单、也不看安装路径：任务栏最近应用长按菜单的「卸载」不代表真能卸（PR#16 前的旧坑），
-  `/system/preinstall/` 下的应用全都可能可卸、`/system/app/` 下也有不可卸的——路径与可卸性没有对应关系。
-  （如需命令行快速判据：`adb shell pm dump <pkg>` 的 `pkgFlags=[ ... ]` 含 `SYSTEM` → 不可卸载。grep 要锚定 `pkgFlags=` 字面，`flags=0x0` 是 activity 级噪音。）
-- 查询一个应用是否已被安装：执行 `adb shell pm path your_package_name`，查看应用的安装路径。如果安装路径不为空，说明应用已安装，否则未安装。
-- 带销毁性的卸载用例，**动手前先记下 `pm path` 输出的 apk 路径**（或先 `ls /system/preinstall/` 找到对应目录——目录名与包名常常对不上，如 com.zui.notes 对应 ZuiNotes、com.zui.deskclock 对应 ZuiAlarm）。
-- 实测唯一可靠的恢复链：`adb shell pm install -r /system/preinstall/<应用目录>/<应用>.apk`。
-  `cmd package install-existing <包名>` 对已真正卸载的 ZUI 预装包无效（NameNotFoundException），只对被禁用/对 user 0 隐藏的包有效。
-- 通过桌面/设置界面正常卸载的预装应用，兜底恢复入口：设置 → 应用管理 → 恢复预装应用 → 选中目标应用 → 恢复。恢复成功的表现：该应用重新出现在「所有应用」列表，且按钮由「恢复」变成「打开」。
-- ⚠️ `pm uninstall -k --user 0` 卸掉的包**不会**出现在「恢复预装应用」列表里（实测显示「未卸载任何预装应用」），命令行销毁性卸载不要指望界面兜底，只能走上面的 apk 重装链。
+- 判断应用是否可卸载，两种方式（真机实测两者结论一致）：
+  1. 桌面（非 Dock 区域）长按 App 图标——支持卸载的会有「卸载」选项。
+  2. `adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:<包名>` 打开应用详情页——可卸载的会有「卸载」按钮。
+- 恢复已卸载的预装应用，唯一入口：设置 → 应用管理 → 恢复预装应用 → 选中目标应用 → 恢复。恢复成功的表现：该应用重新出现在「所有应用」列表，且按钮由「恢复」变成「打开」。
 
 ## Toast
 
