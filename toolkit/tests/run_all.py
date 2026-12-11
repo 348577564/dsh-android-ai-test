@@ -55,6 +55,7 @@ MODULES = [
     "test_queue.py",
     "test_reversal.py",
     "test_run_dir.py",
+    "test_running_occupancy.py",
     "test_serial_pointer.py",
     "test_pointer_dangling.py",
     "test_suspect_timeliness.py",

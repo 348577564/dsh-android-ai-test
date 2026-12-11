@@ -245,7 +245,7 @@ def _current_file(serial: str | None = None) -> Path:
 # （get_db() / SessionDB 内部调 _resolve_db_path）。
 # 这个名字只为兼容旧引用，值是 None 表示"还没解析"。
 DB_PATH: Path | None = None
-CURRENT_FILE = _current_file()   # 仅为兼容旧引用；内部一律用 _current_file()
+CURRENT_FILE: Path | None = None   # 兼容旧引用：不在模块级解析路径（多设备下有两份指针时 _current_file() 会 fail-closed 抛错，import 即崩）
 
 # 结论只有四种：PASS / FAIL / BLOCKED / ERROR。
 #
@@ -1667,6 +1667,49 @@ class SessionDB:
                             "events": r["nev"],
                             "terminated": bool(r["terminated"])})
         out.sort(key=lambda x: -x["idle_min"])
+        return out
+
+    def running_occupancy(self) -> list[dict]:
+        """全局设备占用表（2026-12-10 用户裁决：占用状态记库里，不建全局文件）。
+
+        所有 status='running' 的会话 → 谁占着哪台设备、占用了多久、空闲多久。
+        start / devices / doctor 三处共用这一份查询，杜绝"只查本设备指针"
+        漏掉旧设备残留（12-10 事故：#20 绑已拔的 HA24ELYE，挡不住新设备
+        HA2GYP3R start）。
+
+        返回字段：id / title / device / kind / started_at / last_activity /
+        events。device=None（老会话）也在表里，由调用方决定算不算硬拦。
+        """
+        try:
+            rows = self._conn().execute("""
+                SELECT s.id AS id, s.title AS title, s.device AS device,
+                       COALESCE(s.kind,'test') AS kind,
+                       s.started_at AS started_at,
+                       (SELECT COUNT(*) FROM events e
+                         WHERE e.session_id = s.id) AS nev,
+                       (SELECT MAX(e.created_at) FROM events e
+                         WHERE e.session_id = s.id) AS last_ev
+                  FROM sessions s
+                 WHERE s.status = 'running'
+                 ORDER BY s.id
+            """).fetchall()
+        except sqlite3.Error:
+            return []
+        now = datetime.now()
+        out = []
+        for r in rows:
+            ref = r["last_ev"] or r["started_at"]
+            try:
+                idle_min = (now - datetime.fromisoformat(str(ref)[:19])).total_seconds() / 60.0
+            except (ValueError, TypeError):
+                idle_min = None   # 时间串坏了不猜：空闲时长留 None，行照常返回
+            out.append({"id": r["id"], "title": r["title"] or "",
+                        "device": r["device"],
+                        "kind": r["kind"],
+                        "started_at": str(r["started_at"] or "")[:19],
+                        "last_activity": (str(ref)[:19] if ref else None),
+                        "idle_min": (round(idle_min, 1) if idle_min is not None else None),
+                        "events": r["nev"]})
         return out
 
     def findings_of(self, session_id: int) -> list[dict]:

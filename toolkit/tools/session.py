@@ -1114,6 +1114,39 @@ def main() -> None:
                 f"⚠️ --device {args.device} 当前不在线（在线：{'、'.join(_online)}）；"
                 "会话已绑定该 serial，但设备操作会失败，连上前请确认")
 
+        # ★ 全局占用表检查（2026-12-10 用户裁决：占用状态记库里，绑离线设备的
+        #   running 会话硬拦）。此前只查本设备指针（current_session.{SN}），
+        #   换插设备后旧设备（已离线）的 running 会话挡不住新设备 start ——
+        #   实测 #20 绑 HA24ELYE（已拔），HA2GYP3R 照样开出第二个 running。
+        #   判据：查全局 running_occupancy()，逐条分类——
+        #     a) 占本设备          → 上面 _cur 检查已拦（指针缺失也兜得住）
+        #     b) 占其他**在线**设备 → 合法并行，放行（2026-12-09 多设备需求）
+        #     c) 占其他**离线**设备 → 硬拦：设备都不在了还在"跑"，必是残留
+        #     d) device=None       → warning 不拦（老会话过渡兼容，同 doctor 口径）
+        _occ = db.running_occupancy()
+        _offline_block = [o for o in _occ
+                          if o["device"] and o["device"] != args.device
+                          and o["device"] not in _online]
+        if _offline_block:
+            _lines = []
+            for o in _offline_block:
+                _idle = (f"，已 {o['idle_min']:.0f} 分钟无新事件"
+                         if o["idle_min"] is not None else "，最后活动时间不可读")
+                _lines.append(
+                    f"  会话 #{o['id']}「{o['title']}」（{o['kind']}）占用 {o['device']}"
+                    f"（当前不在线），始于 {o['started_at']}{_idle}")
+            raise SystemExit(
+                "有 running 会话占用着【已离线】的设备，疑似残留，不允许再开会话：\n"
+                + "\n".join(_lines)
+                + "\n\n"
+                "  设备都不在线了会话还在 running —— 不是真有人在跑，是没人收尾。\n"
+                "  请人工确认后清掉残留（先 reap --dry-run 看清单）：\n"
+                "    session.py reap                # 按 ERROR 收尾回收，不算用例结论\n"
+                "    session.py abandon --id <N> --reason \"设备已离线，残留清理\"\n"
+                "\n"
+                "  （2026-12-03 用户裁决：不提供 --force 绕过；"
+                "清理残留的唯一正路 = reap / abandon / finish --id）")
+
         # 只有通过重复会话检查和参数校验后才建运行目录。
         _rec = new_record_dir()
         os.environ["ANDROID_TEST_RECORD"] = str(_rec)
@@ -2007,6 +2040,34 @@ def main() -> None:
                 f" → 在跑就等它结束；残留就 session.py reap 或 abandon --id {r['id']}")
         if not rows:
             infos.append("无 running 会话")
+        # ★ 全局占用表对账（2026-12-10 用户裁决）：doctor --serial 只看本机时，
+        #   别的设备（尤其**已离线**设备）的 running 残留也要报出来 —— start
+        #   会因它们硬拦，主 Agent 必须知道拦在哪。离线残留升 blocking；
+        #   在线其他设备的正常占用降 info（那是合法并行，不是残留）。
+        try:
+            _occ = db.running_occupancy()
+        except Exception:  # noqa: BLE001
+            _occ = []
+        from common import online_serials as _doc_online_serials
+        _doc_online = _doc_online_serials()
+        for o in _occ:
+            if not o["device"]:
+                continue   # device=NULL 老会话：上面按 _doc_serial 口径已处理
+            if _doc_serial and o["device"] == _doc_serial:
+                continue   # 本机 running 已在上面的 rows 里报过
+            _idle = (f"，已 {o['idle_min']:.0f} 分钟无新事件"
+                     if o["idle_min"] is not None else "")
+            if o["device"] not in _doc_online:
+                blocking.append(
+                    f"running 会话 #{o['id']}「{o['title']}」占用已离线设备 "
+                    f"{o['device']}（始于 {o['started_at']}{_idle}）→ 设备都不在"
+                    f"了还在 running，必是残留；确认后 session.py reap 或 "
+                    f"abandon --id {o['id']}（start 会因它硬拦）")
+            else:
+                infos.append(
+                    f"另一台在线设备 {o['device']} 由会话 #{o['id']} 占用"
+                    f"（{o['kind']}，始于 {o['started_at']}{_idle}）→ 合法并行，"
+                    "不要往它派第二个执行者")
         _cur = current_session(_doc_serial)
         if _cur:
             try:
@@ -2065,31 +2126,56 @@ def main() -> None:
                          ensure_ascii=False, indent=2))
         raise SystemExit(2 if blocking else (1 if warnings else 0))
     elif args.cmd == "devices":
+        def _len_or(lst: list) -> str:
+            return str(len(lst))
+
+        def _summarize_occ(lst: list[dict]) -> str:
+            parts = []
+            for o in lst:
+                idle = (f"，空闲 {o['idle_min']:.0f} 分钟"
+                        if o.get("idle_min") is not None else "")
+                parts.append(f"#{o['id']}→{o['device']}{idle}")
+            return "、".join(parts)
+
         # 多设备开工第一步：列在线设备（SN/型号/Android 版本/设备名称）+ 绑定状态
         # （2026-12-10 用户要求：点名设备要有型号等信息；已占用要明说哪台被占）。
+        # 占用判定走全局占用表 running_occupancy()（2026-12-10 用户裁决：占用状态
+        # 记库里）—— 与 start / doctor 同一张表。离线设备的残留占用单列
+        # `offline_running`，别把它混进"在线设备占用"，那正是 12-10 漏派发的根因。
         from common import device_info, online_serials
         _online = online_serials()
-        _bound: dict[str, int | None] = {}
         try:
-            # kind=None：diag 会话也占设备 —— 漏了它就会误报"可派发"
-            # （实测：diag #16 绑着 A5790477，默认 kind='test' 查不到 → 误报）。
-            for r in db.list_sessions(50, kind=None):
-                if str(r.get("status")) == "running" and r.get("device"):
-                    _bound.setdefault(r["device"], r.get("id"))
+            _occ = db.running_occupancy()
         except Exception:  # noqa: BLE001
-            pass
+            _occ = []
+        _bound: dict[str, int | None] = {o["device"]: o["id"]
+                                         for o in _occ if o["device"]}
         _infos = [device_info(sn) for sn in _online]
         for _d in _infos:
             _sid = _bound.get(_d["serial"])
             if _sid:
+                _o = next(o for o in _occ if o["id"] == _sid)
                 _d["bound_session"] = _sid
+                _d["bound_idle_min"] = _o["idle_min"]
                 _d["available"] = False
             else:
                 _d["available"] = True
         _free = [d["serial"] for d in _infos if d["available"]]
         _busy = [d for d in _infos if not d["available"]]
+        # 绑离线设备的 running（残留）：设备不在了占用还在 —— 必是没人收尾
+        _offline_running = [o for o in _occ
+                            if o["device"] and o["device"] not in _online]
+        # device=None 的老会话：无法判定属于哪台，只提醒
+        _null_running = [o for o in _occ if not o["device"]]
         if not _online:
             _advice = "没有在线设备：`adb devices` 确认连接"
+            if _offline_running:
+                _advice += ("；另有 running 会话占着已离线的设备（见 offline_running）"
+                            "—— 疑似残留，reap/abandon 清掉再派发")
+        elif _offline_running:
+            _advice = (f"有 {_len_or(_offline_running)} 条 running 会话占用【已离线】"
+                       f"设备（{_summarize_occ(_offline_running)}）—— 疑似残留，"
+                       "先人工确认再 reap/abandon，清理前 start 会被硬拦")
         elif _busy and _free:
             _advice = (f"可派发 {_free[0]}（{'、'.join(d['model'] or d['serial'] for d in _infos if d['available'])}）；"
                        f"{_busy[0]['serial']}（{_busy[0]['model'] or ''}）已被会话 #{_busy[0]['bound_session']} 占用，"
@@ -2108,9 +2194,15 @@ def main() -> None:
             "online": _online, "count": len(_online),
             "devices": _infos,
             "running_bound": _bound,
+            "offline_running": [
+                {k: o[k] for k in ("id", "title", "device", "started_at",
+                                   "idle_min", "events")}
+                for o in _offline_running],
+            "null_device_running": [o["id"] for o in _null_running],
             "advice": _advice,
             "hint": ("单台可直接 start；多台必须每次 start --device <SN>，"
-                     "设备工具传 --serial <SN>"),
+                     "设备工具传 --serial <SN>；绑离线设备的 running 会话"
+                     "会硬拦 start"),
         }, ensure_ascii=False, indent=2))
     elif args.cmd == "list":
         print(json.dumps(db.list_sessions(20), ensure_ascii=False, indent=2))
