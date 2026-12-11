@@ -784,12 +784,29 @@ async function replaySession(id) {
           <option value="250">4×</option>
         </select>
         <button class="ghost rp-recenter" data-rp="recenter" title="把窗口移回屏幕中央">⌖</button>
+        <button class="ghost rp-fs" data-rp="fs" title="全屏">⛶</button>
       </div>
       ${data.missing ? `<div class="rp-warn">⚠️ ${data.missing} 帧的截图已被清理，播放时显示占位</div>` : ""}
     </div>`);
   m.el.querySelector(".modal").classList.add("rp-modal");   // 宽版，图才看得清
   const drag = makeDraggable(m.el.querySelector(".modal"));
   $("[data-rp='recenter']", m.el).addEventListener("click", () => drag.reset());
+  /* 全屏：整个 .rp 进 top-layer；舞台放开 4/3 固定比，flex 撑满剩余高度，
+     图片仍 object-fit:contain 自动留边，圆点靠 layoutBox 按实际尺寸重算。 */
+  const fsBtn = $("[data-rp='fs']", m.el);
+  const rpEl = $(".rp", m.el);
+  fsBtn.addEventListener("click", () => {
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    rpEl.requestFullscreen().catch(e2 => toast(`无法全屏：${e2.message}`));
+  });
+  function onFsChange() {
+    if (!document.body.contains(m.el)) { document.removeEventListener("fullscreenchange", onFsChange); return; }
+    const on = document.fullscreenElement === rpEl;
+    fsBtn.textContent = on ? "✕" : "⛶";
+    fsBtn.title = on ? "退出全屏（Esc）" : "全屏";
+    setTimeout(layoutBox, 60); setTimeout(layoutBox, 350);
+  }
+  document.addEventListener("fullscreenchange", onFsChange);
 
   /* 舞台比例是 CSS 里的**常量 4/3**（电脑屏幕是宽的），任何会话、任何帧、任何朝向
      都不改动 —— 这才是「播放框一致」。图片自己 object-fit: contain：横屏帧
@@ -1005,6 +1022,32 @@ async function replayVideoSession(id) {
  *   2. 截图已被清理（历史数据）→ 不给链接，只写「已清理」。
  *      点过去什么都没有，反而让人以为证据丢了。
  */
+/** 期望/实际长文按全角句号、分号断行展示（不切 ASCII 点，避免 2.1 / RGB(120.5) 被腰斩） */
+function csBreak(t) {
+  let s = esc(t || "").replace(/([。；])\s*/g, "$1<br>");
+  s = s.replace(/(?:<br>){2,}/g, "<br>").replace(/(?:<br>)+$/, "");
+  return s;
+}
+
+/** 证据跳转后挂在该事件下方的「返回」按钮（回点击前的滚动位置并闪一下来源断言） */
+let _evBack = null;
+function mountEvBackBtn(el) {
+  const oldBtn = document.querySelector(".ev-back");
+  if (oldBtn) oldBtn.remove();
+  const box = document.createElement("div");
+  box.className = "ev-back";
+  box.innerHTML = `<button class="ghost" type="button" style="color:var(--pass);font-weight:700">↩ 返回断言位置</button>`;
+  box.querySelector("button").addEventListener("click", () => {
+    const a = _evBack && _evBack.a;
+    // 页面滚的是 #main 容器（overflow-y:auto），window.scrollTo 对它无效；
+    // scrollIntoView 会滚最近的可滚动祖先，来源断言居中即可。
+    if (a) a.scrollIntoView({ behavior: "smooth", block: "center" });
+    const fd = a && a.closest(".finding");
+    if (fd) { fd.classList.remove("finding-flash"); void fd.offsetWidth; fd.classList.add("finding-flash"); }
+  });
+  el.insertAdjacentElement("afterend", box);
+}
+
 function evidenceLinks(s, f) {
   const refs = (f.event_refs || []).filter(r => r.seq != null);
   if (!refs.length) return "";
@@ -1015,6 +1058,80 @@ function evidenceLinks(s, f) {
       : `<span class="ev-gone-link" title="该事件的截图已被清理，事件条目本身还在">${label}<span class="ev-gone-tag">已清理</span></span>`;
   }).join(" · ");
   return `<div class="small">证据：${html}</div>`;
+}
+
+
+// ── 用例口述渲染：「测试步骤 / 预期结果」按编号分组，同排两列（左步骤右预期）──
+// 支持多级编号（2.1、2.2）：同一大号下步骤与预期按行配对，多出来的换行、另一侧留空。
+// 无格线纯两列；解析不出两节时退回整块原文。
+const CS_STEP_RE   = /^\s{0,3}#{1,6}\s*(?:测试|操作|执行)?步骤\s*[:：]?\s*$/;
+const CS_EXPECT_RE = /^\s{0,3}#{1,6}\s*(?:预期|期望)结果?\s*[:：]?\s*$/;
+const CS_HEAD_RE   = /^\s{0,3}#{1,6}\s/;
+const CS_META_RE   = /^\s*[-*\uFF0D]\s*(?:应用|用例编号|用例类型|优先级|用例模块|模块|作者)\s*[:：]/;
+const CS_ITEM_RE   = /^\s*(\d+(?:[\.．]{1,2}\d+)*)(?:\s*[-~—]\s*(\d+(?:[\.．]{1,2}\d+)*))?(?:([\.．、。)）])\s*)?([\s\S]*)$/
+
+function csParseItems(bodyLines) {
+  const items = [];
+  for (const ln of bodyLines) {
+    const m = ln.match(CS_ITEM_RE);
+    // 归一化守卫：纯数字无分隔符（10:00、2026 等时间/年份）不当条号；首段最长 2 位
+    let item = null;
+    if (m && /^\d{1,2}(\.|．|$)/.test(m[1] + (m[3] || "")) && (/[\.．]/.test(m[1]) || m[3])) {
+      const norm = s => s.replace(/[\.．]{1,2}/g, ".");
+      const label = norm(m[1]) + (m[2] ? "-" + norm(m[2]) : "");
+      item = { label, top: +m[1].split(/[\.．]/)[0], text: m[4] || "" };
+    }
+    if (item) items.push(item);
+    else if (items.length && ln.trim()) items[items.length - 1].text += "\n" + ln.trim();
+  }
+  return items;
+}
+
+function renderCaseQuote(text) {
+  const lines = String(text).split(/\r?\n/);
+  const blocks = [];                 // { head: 标题行|null, body: [] }
+  let cur = { head: null, body: [] };
+  for (const ln of lines) {
+    if (CS_HEAD_RE.test(ln)) blocks.push(cur = { head: ln, body: [] });
+    else cur.body.push(ln);
+  }
+  const kindOf = b => !b.head ? "other"
+    : CS_STEP_RE.test(b.head) ? "step"
+    : CS_EXPECT_RE.test(b.head) ? "expect" : "other";
+  const steps = [], exps = [];
+  let stepHead = null, expectHead = null;   // 章节标题原文（"测试步骤"/"预期结果"）不丢
+  for (const b of blocks) {
+    const k = kindOf(b);
+    if (k === "step") { if (!stepHead) stepHead = b.head.replace(/^\s*#+\s*/, "").trim(); csParseItems(b.body).forEach(i => steps.push(i)); }
+    else if (k === "expect") { if (!expectHead) expectHead = b.head.replace(/^\s*#+\s*/, "").trim(); csParseItems(b.body).forEach(i => exps.push(i)); }
+  }
+  if (!steps.length || !exps.length)
+    return `<div class="quote">用例口述：${esc(text)}</div>`;   // 退回原样
+  const groups = new Map();          // 大号 -> { L:[步骤项], R:[预期项] }
+  const add = (arr, side) => arr.forEach(i => {
+    if (!groups.has(i.top)) groups.set(i.top, { L: [], R: [] });
+    groups.get(i.top)[side].push(i);
+  });
+  add(steps, "L"); add(exps, "R");
+  const cell = it => `<span class="cs-cell">` +
+    (it ? `${it.label ? `<i class="cs-k">${esc(it.label)}</i> ` : ""}${esc(it.text)}` : "") +
+    `</span>`;
+  const rows = [...groups.keys()].sort((x, y) => x - y).map(tp => {
+    const g = groups.get(tp);
+    let out = "";
+    for (let i = 0; i < Math.max(g.L.length, g.R.length); i++)
+      out += `<div class="cs-row">${cell(g.L[i])}${cell(g.R[i])}</div>`;
+    return out;
+  }).join("");
+  const otherText = blocks.filter(b => kindOf(b) === "other")
+    .map(b => ((b.head ? b.head + "\n" : "") + b.body.filter(l => !CS_META_RE.test(l)).join("\n")).replace(/^\n+/, ""))
+    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return `<div class="quote cs-quote">用例口述：` +
+    (otherText ? `<div class="cs-pre">${esc(otherText)}</div>` : "") +
+    `<div class="cs-cols">` +
+    `<div class="cs-row cs-hrow"><span class="cs-h">${esc(stepHead || "测试步骤")}</span>` +
+    `<span class="cs-h">${esc(expectHead || "预期结果")}</span></div>` +
+    rows + `</div></div>`;
 }
 
 async function viewSession(id) {
@@ -1057,12 +1174,12 @@ async function viewSession(id) {
       <h1>${esc(s.title || `会话 #${s.id}`)} ${statusChip(s.status)} ${reversalChip(s)} ${anomChip(s)}</h1>
       <div class="meta">模块 ${esc(s.package || "—")} · 设备 ${esc(s.device || "—")} ·
         开始 ${esc(fmtTime(s.started_at))} → 结束 ${esc(fmtTime(s.finished_at))} · 耗时 ${fmtDuration(durationOf(s))}</div>
-      ${s.user_input ? `<div class="quote">用例口述：${esc(s.user_input)}</div>` : ""}
+      ${s.user_input ? renderCaseQuote(s.user_input) : ""}
       <div class="findings">
         ${s.findings.map(f => `
           <div class="finding">${statusChip(f.status)}
-            ${f.expect ? `<b>期望</b>${esc(f.expect)}` : ""}
-            ${f.actual ? `<span class="small">　实际：${esc(f.actual)}</span>` : ""}
+            ${f.expect ? `<b>期望</b>${csBreak(f.expect)}` : ""}
+            ${f.actual ? `<span class="small">　实际：${csBreak(f.actual)}</span>` : ""}
             ${f.note ? `<div class="small">${esc(f.note)}</div>` : ""}
             ${evidenceLinks(s, f)}
           </div>`).join("") || "<span class='muted'>无断言记录</span>"}
@@ -1162,6 +1279,8 @@ async function viewSession(id) {
     ev.preventDefault();
     $$(".event.ev-hit", main).forEach(x => x.classList.remove("ev-hit"));
     el.classList.add("ev-hit");
+    _evBack = { a };
+    mountEvBackBtn(el);
     const settle = () => el.scrollIntoView({ block: "start" });
     settle();
     let n = 0;

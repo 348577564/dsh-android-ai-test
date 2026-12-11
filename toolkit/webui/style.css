@@ -171,6 +171,22 @@ code {
      overflow-wrap 兜住超长无空格串（URL、长 rid），否则会横向溢出。 */
   max-height: 220px; overflow-y: auto; overflow-wrap: anywhere;
 }
+/* 用例口述：步骤/预期 同排两列 */
+.cs-quote { white-space: normal; }
+.cs-pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 8px; }
+.cs-cols { display: flex; flex-direction: column; gap: 6px; }
+.cs-row { display: grid; grid-template-columns: 1fr 2fr; gap: 0 24px; }
+.cs-hrow { margin-bottom: 2px; }
+.cs-hrow .cs-h { font-weight: 700; color: var(--accent); background: var(--accent-soft);
+  padding: 2px 14px; border-radius: 6px; width: max-content; }
+.cs-cell { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.cs-k { color: var(--muted); font-style: normal; }
+.finding br { content: ""; }
+.ev-back { margin: 4px 0 12px; }
+.ev-back button { font-size: 12px; padding: 2px 12px; color: var(--pass); font-weight: 700; }
+.finding-flash { animation: fflash 1.4s ease-out; }
+@keyframes fflash { 0%, 55% { background: var(--accent-soft); } 100% { background: transparent; } }
+
 .findings { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
 .finding {
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
@@ -726,6 +742,10 @@ button.ghost.danger:hover { background: var(--fail-soft); }
   transition: none; z-index: 1;
 }
 .rp-recenter { flex: 0 0 auto; padding: 4px 10px; font-size: 13px; }
+.rp:fullscreen { padding: 14px; background: #10131a; }
+.rp:fullscreen .rp-stage { flex: 1 1 auto; min-height: 0; aspect-ratio: auto; }
+.rp:fullscreen .rp-sub { max-height: 15vh; overflow: auto; }
+.rp-fs { flex: 0 0 auto; padding: 4px 10px; font-size: 13px; }
 
 /* 5) 新版独有元素（旧版 CSS 没有这些类） */
 .event:target, .event.ev-hit {
